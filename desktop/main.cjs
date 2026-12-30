@@ -25,6 +25,7 @@ const HOME = 'nibble://app/index.html?mode=home';
 const PET = 'nibble://app/index.html?mode=pet';
 
 let home, pet;
+let windowsReady = false;
 let corner = 'bottom-right';
 let quitting = false;
 let waitingForMove = false;
@@ -57,7 +58,7 @@ function showHome() {
 // Keep the floating pet from covering the controls of a focused home
 // window, especially on laptops. It reappears as soon as you switch away.
 function syncPet() {
-  if (quitting || !pet || pet.isDestroyed() || pet.webContents.isLoadingMainFrame()) return;
+  if (quitting || !windowsReady || pet.isDestroyed() || home.isDestroyed()) return;
   const a = home.getBounds();
   const b = pet.getBounds();
   const overlap =
@@ -258,6 +259,9 @@ async function launch() {
   screen.on('display-removed', positionPet);
   screen.on('display-metrics-changed', positionPet);
   await Promise.all([home.loadURL(HOME), pet.loadURL(PET)]);
+  // loadURL can resolve before isLoadingMainFrame() clears. On a login
+  // launch the hidden meadow sends no later show event to retry syncPet.
+  windowsReady = true;
   if (!startup.isLogin(process.argv)) home.show();
   positionPet();
 }

@@ -100,9 +100,12 @@ async function dropOnBuddy(home) {
 
 async function smoke() {
   writeFileSync(file, 'untouched', { flag: 'wx' });
-  await until(() => find('home')?.isVisible() && find('pet'), 'both windows');
+  await until(() => find('pet')?.isVisible() && find('home'), 'floating pet at login');
   const home = find('home');
   const pet = find('pet');
+  assert.equal(home.isVisible(), false);
+  await run(pet, 'document.querySelector("#buddy").click()');
+  await until(() => home.isVisible(), 'home after sign-in');
   for (const win of [home, pet]) {
     assert.equal(await run(win, 'typeof require'), 'undefined');
     assert.equal(await run(win, 'Boolean(document.querySelector("#petCanvas"))'), true);
@@ -166,6 +169,10 @@ const timeout = setTimeout(() => {
   console.error('Smoke test timed out');
   app.exit(1);
 }, 30_000);
+// Simulate a Windows login launch without changing any desktop login items.
+const startup = require('../desktop/startup.cjs');
+const createStartup = startup.createStartup;
+startup.createStartup = (app) => ({ ...createStartup(app), isLogin: () => true });
 require('../desktop/main.cjs');
 app
   .whenReady()

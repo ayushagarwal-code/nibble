@@ -36,11 +36,14 @@ public class NibbleWindows {
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
 
     public bool Pet, Meadow;
+    public string Details = "";
     public NibbleWindows(int processId) {
         EnumWindows((hwnd, arg) => {
             GetWindowThreadProcessId(hwnd, out int owner);
-            if (owner != processId || !IsWindowVisible(hwnd) || !GetClientRect(hwnd, out Rect r))
-                return true;
+            if (owner != processId || !GetClientRect(hwnd, out Rect r)) return true;
+            bool visible = IsWindowVisible(hwnd);
+            Details += $" {r.Right}x{r.Bottom}@{GetDpiForWindow(hwnd)}dpi visible={visible}";
+            if (!visible) return true;
             double scale = GetDpiForWindow(hwnd) / 96.0;
             if (scale <= 0) return true;
             double width = r.Right / scale, height = r.Bottom / scale;
@@ -64,7 +67,7 @@ function Wait-NibbleWindow([Diagnostics.Process]$App, [switch]$Startup) {
         if ($samples -ge 10) { return }
         Start-Sleep -Milliseconds 100
     }
-    throw "Timed out waiting for Nibble windows (startup=$Startup)."
+    throw "Timed out waiting for Nibble windows (startup=$Startup).$($visible.Details)"
 }
 
 function Invoke-NibbleSetup([string]$Path) {
