@@ -46,6 +46,10 @@ const frames = [];
 async function capture(win, name, label, holdMs = 2400) {
   if (!captureDir) return;
   mkdirSync(captureDir, { recursive: true });
+  // DOM state can change before the compositor has painted the new frame.
+  // Wait for the short dialog transition on key captures only; live timer
+  // frames retain the original sampling interval.
+  if (holdMs >= 1000) await pause(550);
   const screenshot = await win.capturePage();
   assert.ok(!screenshot.isEmpty(), 'Real UI screenshot must not be empty');
   const file = String(frames.length + 1).padStart(2, '0') + '-' + name + '.png';
@@ -177,6 +181,7 @@ async function smoke() {
   await clickTrusted(home, '#confirmFileMoves');
   await until(() => run(home, 'nibble.loadProfile().data.confirmFileMoves'), 'confirmation saved');
   await until(() => run(home, '!document.querySelector("#confirmFileMoves").disabled'), 'toggle acknowledged');
+  assert.equal(await run(home, 'document.querySelector("#modal").open && document.querySelector("#confirmFileMoves").checked'), true);
   await capture(home, 'settings', 'Optional Ask before moving files setting in Settings');
   await run(home, 'document.querySelector("#close").click()');
   assert.equal(await run(home, 'nibble.saveProfile({...nibble.loadProfile().data,confirmFileMoves:false})'), false);
@@ -197,6 +202,7 @@ async function smoke() {
   await until(() => run(home, 'window.__smoke.at(-1) === "undone"'), 'cancelled confirmation');
   await run(pet, 'nibble.showHome()');
   await until(() => home.isVisible(), 'meadow reopened after cancel');
+  await until(() => run(home, '!document.querySelector("#modal").open && document.querySelector("#message span").textContent === "Nothing moved."'), 'visible cancellation state');
   await capture(home, 'cancelled', 'Cancel keeps the entire batch untouched');
   assert.equal(readFileSync(file, 'utf8'), 'untouched');
 
