@@ -30,11 +30,12 @@ jobs:
       - name: Exercise the floating window and Undo
         if: runner.os == 'Linux'
         run: |
-          # The hosted Ubuntu image restricts user namespaces. Reuse the runner's
-          # installed Chrome sandbox helper and keep Electron sandboxing enabled.
+          # Configure the sandbox helper shipped with this exact Electron
+          # version on the ephemeral GitHub-hosted runner.
           node -e "require('electron')"
-          test -u /opt/google/chrome/chrome-sandbox
-          ln -sf /opt/google/chrome/chrome-sandbox node_modules/electron/dist/chrome-sandbox
+          helper=node_modules/electron/dist/chrome-sandbox
+          sudo chown root:root "$helper"
+          sudo chmod 4755 "$helper"
           npm run smoke
       - name: Build two disposable Windows versions
         if: runner.os == 'Windows'
