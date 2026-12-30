@@ -29,19 +29,33 @@ jobs:
         run: npm run test:demo
       - name: Exercise the floating window and Undo
         if: runner.os == 'Linux'
-        run: npm run smoke
-      - name: Build a disposable Windows installer
-        if: runner.os == 'Windows'
-        run: npm run dist:win
-      - name: Install twice and verify profile preservation
+        run: |
+          # The hosted Ubuntu image restricts user namespaces. Reuse the runner's
+          # installed Chrome sandbox helper and keep Electron sandboxing enabled.
+          node -e "require('electron')"
+          test -u /opt/google/chrome/chrome-sandbox
+          ln -sf /opt/google/chrome/chrome-sandbox node_modules/electron/dist/chrome-sandbox
+          npm run smoke
+      - name: Build two disposable Windows versions
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $setup = Get-Item 'release/Nibble-Setup-*-x64-unsigned.exe'
+          npm.cmd run dist:win -- --config.extraMetadata.version=0.0.1
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
+          npm.cmd run dist:win
+          if ($LASTEXITCODE -ne 0) { throw 'Current build failed' }
+      - name: Upgrade and verify profile preservation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $installers = @('0.0.1', $version)
           $data = Join-Path $env:APPDATA 'Nibble'
           if (Test-Path $data) { throw 'This test needs a clean runner' }
           $exe = Join-Path $env:LOCALAPPDATA 'Programs/nibble-desktop/Nibble.exe'
           foreach ($step in 1,2) {
+            $target = $installers[$step-1]
+            $setup = Get-Item "release/Nibble-Setup-$target-x64-unsigned.exe"
             $installer = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
             if ($installer.ExitCode -ne 0) { throw 'Installation failed' }
             if (-not (Test-Path $exe)) {
@@ -49,6 +63,8 @@ jobs:
               if (@($installed).Count -ne 1) { throw 'Missing or ambiguous Nibble executable' }
               $exe = $installed.FullName
             }
+            $actual = (Get-Item $exe).VersionInfo.ProductVersion
+            if (([version]$actual).ToString(3) -ne $target) { throw "Unexpected installed version $actual" }
             $profile = Join-Path $data 'profile.json'
             if ($step -eq 2 -and (Get-FileHash $profile).Hash -ne $saved) {
               throw 'Reinstall changed the saved profile'
