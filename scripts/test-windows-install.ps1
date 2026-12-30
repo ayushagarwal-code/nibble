@@ -1,10 +1,24 @@
-# Exercise the two unsigned NSIS builds on a clean, disposable Windows runner.
+# Run on a clean Windows runner. Branch checks use a synthetic baseline.
+# Release checks supply the historical version and the exact candidate EXE.
+param(
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$PreviousVersion = '0.0.1',
+    [string]$InstallerPath
+)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the installer checks on Windows.' }
 
 $root = Split-Path $PSScriptRoot
 $package = Get-Content -Raw (Join-Path $root 'package.json') | ConvertFrom-Json
+$baseline = Join-Path $root "release/Nibble-Setup-$PreviousVersion-x64-unsigned.exe"
+if (-not $InstallerPath) {
+    $InstallerPath = Join-Path $root "release/Nibble-Setup-$($package.version)-x64-unsigned.exe"
+}
+foreach ($installer in $baseline, $InstallerPath) {
+    if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Missing installer $installer" }
+}
 $profileDir = Join-Path $env:APPDATA 'Nibble'
 $profilePath = Join-Path $profileDir 'profile.json'
 $backup = Join-Path $profileDir 'profile.previous.json'
@@ -75,9 +89,24 @@ function Invoke-NibbleSetup([string]$Path) {
     if ($process.ExitCode -ne 0) { throw "Setup failed: $Path ($($process.ExitCode))" }
 }
 
-foreach ($target in '0.0.1', $package.version) {
+function Assert-NibbleProgress($Before, $After) {
+    foreach ($key in 'active', 'sunset', 'sound', 'pin', 'corner', 'checkOnLaunch') {
+        if ($After.$key -cne $Before.$key) { throw "Upgrade changed the $key preference." }
+    }
+    for ($i = 0; $i -lt $Before.herd.Count; $i++) {
+        $old = $Before.herd[$i]
+        $new = $After.herd[$i]
+        foreach ($key in 'name', 'files', 'belly', 'wear', 'coat') {
+            if ($new.$key -cne $old.$key) { throw "Upgrade changed $key for pet $i." }
+        }
+        if ($new.seconds -lt $old.seconds) { throw "Upgrade lost time for pet $i." }
+    }
+}
+
+foreach ($target in $PreviousVersion, $package.version) {
     $upgrade = $target -eq $package.version
-    $setup = Join-Path $root "release/Nibble-Setup-$target-x64-unsigned.exe"
+    $legacy = -not $upgrade -and $target -eq '0.1.0'
+    $setup = if ($upgrade) { $InstallerPath } else { $baseline }
     Invoke-NibbleSetup $setup
     $installed = @($installDirs | ForEach-Object { Join-Path $_ 'Nibble.exe' } | Where-Object { Test-Path $_ })
     if ($installed.Count -ne 1) { throw 'Missing or ambiguous Nibble executable.' }
@@ -85,10 +114,16 @@ foreach ($target in '0.0.1', $package.version) {
     $actual = (Get-Item $exe).VersionInfo.ProductVersion
     if (([version]$actual).ToString(3) -ne $target) { throw "Unexpected installed version $actual" }
     $command = Get-NibbleLoginCommand
-    if ($command -cne ('"{0}" --startup' -f $exe)) { throw "Incorrect sign-in command: $command" }
+    if ($legacy) {
+        if ($null -ne $command) { throw 'Unexpected sign-in item in v0.1.0.' }
+    } elseif ($command -cne ('"{0}" --startup' -f $exe)) {
+        throw "Incorrect sign-in command: $command"
+    }
 
     if ($upgrade) {
-        if ((Get-FileHash $profilePath).Hash -ne $saved) { throw 'Upgrade changed user data before launch.' }
+        if ((Get-FileHash $profilePath).Hash -ne $saved -or (Get-FileHash $backup).Hash -ne $savedBackup) {
+            throw 'Upgrade changed user data before launch.'
+        }
         $app = Start-Process -FilePath $exe -ArgumentList '--startup' -PassThru
     } else {
         $app = Start-Process -FilePath $exe -PassThru
@@ -96,12 +131,15 @@ foreach ($target in '0.0.1', $package.version) {
     try {
         Wait-NibbleWindow $app -Startup:$upgrade
         $state = Get-Content -Raw $profilePath | ConvertFrom-Json
-        if ($state.version -ne 2 -or $state.data.herd.Count -ne 3 -or
+        if ($state.data.herd.Count -ne 3) { throw 'Expected three pets.' }
+        if ($legacy) {
+            if ($state.version -ne 1 -or $state.data.PSObject.Properties['dark']) {
+                throw 'Expected the original v1 profile.'
+            }
+        } elseif ($state.version -ne 2 -or
             $state.data.dark -isnot [bool] -or $state.data.dark) { throw 'Expected a light v2 profile.' }
         if ($upgrade) {
-            if ($state.data.herd[0].name -ne 'Pip' -or $state.data.herd[0].files -ne 17) {
-                throw 'Upgrade lost the saved pet or its progress.'
-            }
+            Assert-NibbleProgress $original $state.data
             # The installed app must reopen the meadow in the running instance.
             $second = Start-Process -FilePath $exe -PassThru
             try {
@@ -115,14 +153,29 @@ foreach ($target in '0.0.1', $package.version) {
         if (-not $app.HasExited) { $app.Kill($true); $app.WaitForExit() }
     }
     if (-not $upgrade) {
-        # The baseline build uses the same sources. Recreate the actual v1
-        # layout before checking that the installer leaves the profile alone.
-        $state.version = 1
-        $state.data.PSObject.Properties.Remove('dark')
-        $state.data.herd[0].name = 'Pip'
-        $state.data.herd[0].files = 17
+        # Only the synthetic baseline needs its profile converted to v1.
+        if (-not $legacy) {
+            $state.version = 1
+            $state.data.PSObject.Properties.Remove('dark')
+        }
+        $original = $state.data
+        $original.active = 1
+        $original.sunset = $true
+        $original.sound = $true
+        $original.pin = $false
+        $original.corner = 'top-left'
+        for ($i = 0; $i -lt 3; $i++) {
+            $pet = $original.herd[$i]
+            $pet.name = @('Pip', 'Luna', 'Miso')[$i]
+            $pet.files = @(17, 8, 31)[$i]
+            $pet.seconds = @(1234, 555, 4200)[$i]
+            $pet.belly = $i
+            $pet.wear = @('Bow', 'Crown', 'Bell')[$i]
+            $pet.coat = @('Storm', 'Lilac', 'Honey')[$i]
+        }
         $state | ConvertTo-Json -Depth 8 | Set-Content $profilePath -Encoding utf8NoBOM
         $saved = (Get-FileHash $profilePath).Hash
+        $savedBackup = (Get-FileHash $backup).Hash
     }
 }
 

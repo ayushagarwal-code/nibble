@@ -1,0 +1,109 @@
+name: Windows release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build the Windows x64 installer
+        id: package
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a numeric release version.' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          npm.cmd run dist:win
+          if ($LASTEXITCODE -ne 0) { throw 'Current build failed' }
+          New-Item -ItemType Directory -Path publish
+          Copy-Item "release/Nibble-Setup-$version-x64-unsigned.exe" publish/Nibble-windows.exe
+      - name: Check out Nibble 0.1.0 for the upgrade rehearsal
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 57d1fec495cc5e204d23da047e9ce0701e2170ee
+          path: baseline
+          persist-credentials: false
+      - name: Build 0.1.0 from its original source
+        working-directory: baseline
+        shell: pwsh
+        run: |
+          npm.cmd ci
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline dependencies failed' }
+          npm.cmd run dist:win
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
+          Copy-Item release/Nibble-Setup-0.1.0-x64-unsigned.exe ../release/
+      - name: Install, upgrade, check pet progress and uninstall
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path publish/Nibble-windows.exe).Path
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          ./scripts/test-windows-install.ps1 -PreviousVersion '0.1.0' -InstallerPath $exe
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $hash) { throw 'Installer changed during testing' }
+          "$hash  Nibble-windows.exe" | Set-Content "$exe.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-installer
+          path: |
+            publish/Nibble-windows.exe
+            publish/Nibble-windows.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: windows-installer
+      - name: Verify the Windows build checksum
+        run: |
+          tr -d '\r' < Nibble-windows.exe.sha256 | sha256sum -c -
+      - name: Sign the installer’s build provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: Nibble-windows.exe
+      - name: Verify the signed build record and stage both assets for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          for attempt in 1 2 3 4; do
+            if gh attestation verify Nibble-windows.exe --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-digest "$GITHUB_SHA"; then
+              break
+            fi
+            if [ "$attempt" = 4 ]; then exit 1; fi
+            sleep 5
+          done
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" \
+            --title "Nibble v$VERSION for Windows" \
+            --notes "Windows x64 installer. GitHub signed the build record. Windows may show Unknown Publisher. Updates require a manual install." \
+            Nibble-windows.exe Nibble-windows.exe.sha256
