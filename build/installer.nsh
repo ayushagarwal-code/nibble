@@ -22,6 +22,7 @@
   ${IfNot} ${isUpdated}
     ReadRegStr $0 HKCU "${NIBBLE_RUN}" "Nibble"
     ${If} $0 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --startup'
+    ${OrIf} $0 == '$INSTDIR\${APP_EXECUTABLE_FILENAME} --startup'
       DeleteRegValue HKCU "${NIBBLE_RUN}" "Nibble"
     ${EndIf}
   ${EndIf}

@@ -39,6 +39,15 @@ test('only an installed Windows login launch starts with the meadow hidden', () 
   }
 });
 
+test('Windows may report no positional arguments for a switch-only login item', () => {
+  const { startup, launchItems } = setup();
+  launchItems.push({ ...registered, args: [] });
+  assert.equal(startup.read(), true);
+  launchItems[0].enabled = false;
+  assert.equal(startup.read(), false);
+  assert.equal(startup.set(true), true);
+});
+
 test('Start with Windows reflects external changes and never turns itself back on', () => {
   const { startup, calls, launchItems } = setup();
   launchItems.push({ ...registered });

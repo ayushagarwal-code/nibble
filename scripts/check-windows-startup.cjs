@@ -17,6 +17,8 @@ app.whenReady().then(() => {
       getLoginItemSettings: (options) => app.getLoginItemSettings(options),
       setLoginItemSettings: (options) => app.setLoginItemSettings(options),
     }, process.platform, installed);
+    const items = app.getLoginItemSettings({ path: installed, args: ['--startup'] }).launchItems;
+    console.log('Nibble sign-in entry', items.filter((item) => item.name === 'Nibble'));
     assert.equal(startup.read(), true, 'Installed sign-in entry should be enabled');
     assert.equal(startup.set(false), false, 'Failed to disable startup');
     assert.equal(startup.read(), false);

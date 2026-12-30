@@ -14,11 +14,10 @@ function createStartup(app, platform = process.platform, path = process.execPath
       const { launchItems } = app.getLoginItemSettings(item);
       const entry = launchItems.find((row) => row.scope === 'user' && row.name === 'Nibble');
       if (!entry) return false;
-      if (
-        entry.path.toLowerCase() !== path.toLowerCase() ||
-        entry.args.length !== 1 ||
-        entry.args[0] !== flag
-      ) return null;
+      // Chromium's GetArgs() excludes switches like --startup on Windows.
+      // Match the exact entry and executable even when no arguments remain.
+      if (entry.path.toLowerCase() !== path.toLowerCase()) return null;
+      if (entry.args.length && (entry.args.length !== 1 || entry.args[0] !== flag)) return null;
       return entry.enabled;
     } catch {
       return null;
