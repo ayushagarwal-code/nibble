@@ -5,8 +5,13 @@ const NibbleState = (() => {
     ['Mochi', 'Cat', 'Ginger', 'Bell', 'Collects warm spots on keyboards.'],
     ['Clover', 'Bunny', 'Snow', 'Sprout', 'Loves clover fields and crunchy spreadsheets.'],
     ['Maple', 'Bear', 'Cocoa', 'Scarf', 'Sleeps through almost every meeting.'],
+    ['Biscuit', 'Puppy', 'Honey', 'Beanie', 'Wags a little faster when you get home.'],
+    ['Ember', 'Fox', 'Ginger', 'Scarf', 'Hides autumn leaves between your folders.'],
+    ['Bao', 'Panda', 'Snow', 'Bow', 'Packs bamboo snacks for every picnic.'],
+    ['Pebble', 'Penguin', 'Storm', 'Crown', 'Slides across the ice to bring you a stone.'],
+    ['Pip', 'Frog', 'Mint', 'Flower', 'Sings a tiny duet with the rain.'],
   ];
-  const wears = ['None', 'Bell', 'Bow', 'Scarf', 'Sprout', 'Crown'];
+  const wears = ['None', 'Bell', 'Bow', 'Scarf', 'Sprout', 'Crown', 'Flower', 'Beanie'];
   const stages = [
     { title: 'Baby', files: 0, minutes: 0 },
     { title: 'Junior', files: 3, minutes: 0 },
@@ -14,12 +19,25 @@ const NibbleState = (() => {
     { title: 'Grown', files: 25, minutes: 60 },
   ];
   const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  const nameLimit = 20;
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  function defaultName(index) {
+    return Number.isInteger(index) ? pets[index]?.[0] ?? '' : '';
+  }
   function tidyName(text) {
-    return typeof text === 'string'
-      ? Array.from(text.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim())
-          .slice(0, 16)
-          .join('')
-      : '';
+    if (typeof text !== 'string') return '';
+    // Keep joiners and accents in real names while excluding line breaks and
+    // direction overrides. Never trim in the middle of a combined emoji.
+    const clean = text.replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}\u200b\ufeff]/gu, '').trim();
+    let result = '';
+    let count = 0;
+    for (const { segment } of graphemes.segment(clean)) {
+      // A single cluster can contain a practically unlimited number of marks.
+      if (count === nameLimit || result.length + segment.length > 512) break;
+      result += segment;
+      count++;
+    }
+    return /[^\s\p{Default_Ignorable_Code_Point}\p{Mark}]/u.test(result) ? result.trimEnd() : '';
   }
   function read(raw, coats) {
     const number = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
@@ -45,6 +63,8 @@ const NibbleState = (() => {
       pin: raw?.pin !== false,
       autoHideVideo: raw?.autoHideVideo !== false,
       checkOnLaunch: raw?.checkOnLaunch === true,
+      updateNotices: raw?.updateNotices !== false,
+      remindAfter: number(raw?.remindAfter),
       corner: corners.includes(raw?.corner) ? raw.corner : corners[3],
     };
   }
@@ -56,6 +76,6 @@ const NibbleState = (() => {
     pet.files = Math.min(Number.MAX_SAFE_INTEGER, pet.files + count);
     pet.belly = Math.min(2, pet.belly + count);
   }
-  return { read, tidyName, stage, feed, stages, corners, wears };
+  return { read, tidyName, defaultName, nameLimit, stage, feed, stages, corners, wears };
 })();
 if (typeof module !== 'undefined') module.exports = NibbleState;

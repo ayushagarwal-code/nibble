@@ -104,6 +104,29 @@ async function smoke() {
   const home = find('home');
   const pet = find('pet');
   assert.equal(home.isVisible(), false);
+  await until(() => run(pet, 'document.querySelector("#releaseNotice")?.checkVisibility()'), 'floating update');
+  assert.deepEqual(downloads, []);
+  await run(pet, 'document.querySelector("#releaseNotice").click()');
+  await until(() => run(home, 'document.querySelector("#later")?.checkVisibility()'), 'update details');
+  assert.equal(home.isVisible(), true);
+  assert.equal(await run(pet, 'nibble.downloadRelease("1.2.3")'), false);
+  await run(home, 'document.querySelector("#later").click()');
+  await until(() => run(pet, 'document.querySelector("#releaseNotice").hidden'), 'update snooze');
+  assert.ok(await run(home, 'nibble.loadProfile().data.remindAfter > Date.now()'));
+  await run(home, 'document.querySelector("#settings").click()');
+  await run(home, 'document.querySelector("#updateNotices").click()');
+  await until(() => run(home, 'nibble.loadProfile().data.updateNotices === false'), 'update opt-out');
+  await run(home, 'document.querySelector("#checkRelease").click()');
+  await until(() => run(home, 'document.querySelector("#getRelease")?.checkVisibility()'), 'manual check');
+  assert.deepEqual(downloads, []);
+  await run(home, 'document.querySelector("#getRelease").click()');
+  await until(() => downloads.length === 1, 'explicit download');
+  assert.deepEqual(downloads, [releaseUrl]);
+  await run(home, 'document.querySelector("#close").click(); document.querySelector("#settings").click()');
+  await run(home, 'document.querySelector("#updateNotices").click()');
+  await until(() => run(pet, '!document.querySelector("#releaseNotice").hidden'), 'update re-enabled');
+  await run(home, 'document.querySelector("#close").click(); nibble.hideHome()');
+  await until(() => !home.isVisible() && pet.isVisible(), 'back to floating after updates');
   playback(true);
   assert.equal(pet.isVisible(), false);
   playback(false);
@@ -148,6 +171,9 @@ async function smoke() {
   playback(true);
   assert.equal(pet.isVisible(), true);
   assert.equal(await run(pet, 'document.querySelector("#undo").checkVisibility()'), true);
+  assert.equal(await run(pet, 'document.querySelector("#releaseNotice").checkVisibility()'), false);
+  assert.equal(await run(home, 'nibble.downloadRelease("1.2.3")'), false);
+  assert.deepEqual(downloads, [releaseUrl]);
   await run(pet, 'document.querySelector("#undo").click()');
   for (const win of [home, pet]) {
     await until(() => run(win, 'window.__smoke.includes("undone")'), 'undo');
@@ -192,6 +218,22 @@ require('../desktop/media.cjs').createMediaMonitor = ({ onChange }) => {
   playback = onChange;
   return { setEnabled() {}, stop() {} };
 };
+// Exercise the real release monitor and Electron IPC, offline and without
+// handing a URL to the system browser.
+const downloads = [];
+const releaseUrl = 'https://github.com/ayushagarwal-code/nibble/releases/download/v1.2.3/Nibble-windows.exe';
+const releases = require('../desktop/releases.cjs');
+const createMonitor = releases.createReleaseMonitor;
+releases.createReleaseMonitor = (options) => createMonitor({
+  ...options,
+  version: '0.1.3',
+  enabledForBuild: true,
+  request: async () => Response.json({
+    draft: false, prerelease: false, tag_name: 'v1.2.3',
+    assets: [{ name: 'Nibble-windows.exe', state: 'uploaded', size: 10, browser_download_url: releaseUrl }],
+  }),
+  openExternal: async (url) => downloads.push(url),
+});
 require('../desktop/main.cjs');
 app
   .whenReady()
@@ -199,7 +241,7 @@ app
   .then(() => {
     clearTimeout(timeout);
     verified = true;
-    console.log('Desktop smoke passed. Dark mode, Undo and automatic move passed without a dialog.');
+    console.log('Desktop smoke passed. Update reminders, dark mode, Undo and automatic move passed.');
     app.quit();
   })
   .catch((error) => {

@@ -60,6 +60,61 @@ async function checkDrag(page) {
   );
 }
 
+async function checkGallery(page) {
+  await page.click('#pets');
+  const cards = page.locator('.choice');
+  const pencils = page.locator('.edit-pet');
+  assert.equal(await cards.count(), 8);
+  assert.equal(await pencils.count(), 8);
+  const sprites = await cards.evaluateAll((buttons) =>
+    buttons.map((button) => button.querySelector('.portrait canvas:last-child').toDataURL()),
+  );
+  assert.equal(new Set(sprites).size, 8);
+  assert.equal(await cards.first().getAttribute('aria-pressed'), 'true');
+
+  // Name a different companion without changing the active pet or its progress.
+  await pencils.nth(3).click();
+  assert.equal(await page.inputValue('#nickname'), 'Biscuit');
+  await page.click('#suggestName');
+  const idea = await page.inputValue('#nickname');
+  assert.ok(idea && idea !== 'Biscuit');
+  await page.click('#suggestName');
+  assert.notEqual(await page.inputValue('#nickname'), idea);
+  await page.click('#backToPets');
+  assert.equal(await cards.nth(3).locator('strong').textContent(), 'Biscuit');
+  await pencils.nth(3).press('Enter');
+  await page.fill('#nickname', '🐶'.repeat(21));
+  assert.ok(await page.isDisabled('#saveName'));
+  await page.fill('#nickname', '🐶'.repeat(20));
+  assert.ok(await page.isEnabled('#saveName'));
+  const custom = 'ゴマ <b>🌸</b>';
+  await page.fill('#nickname', custom);
+  await page.press('#nickname', 'Enter');
+  assert.equal(await cards.nth(3).locator('strong').textContent(), custom);
+  assert.equal(await cards.nth(3).locator('strong b').count(), 0);
+  assert.equal(await cards.first().getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.textContent('#meals'), '3 meals');
+
+  await cards.nth(3).click();
+  await page.click('#dress');
+  assert.equal(await page.locator('#coats button').count(), 8);
+  assert.equal(await page.locator('#wear button').count(), 8);
+  await page.click('#coats [title="Rose"]');
+  await page.click('#wear [title="Flower"]');
+  await page.click('#saveLook');
+  await page.reload();
+  assert.equal(await page.textContent('#rename span'), custom);
+  await page.click('#dress');
+  for (const value of ['Rose', 'Flower']) {
+    assert.equal(await page.getAttribute(`[data-item][title="${value}"]`, 'aria-pressed'), 'true');
+  }
+  await page.click('#close');
+  await page.click('#rename');
+  await page.click('#defaultName');
+  await page.click('#saveName');
+  assert.equal(await page.textContent('#rename span'), 'Biscuit');
+}
+
 async function checkDesktop(page) {
   await checkDrag(page);
   await page.locator('#buddy').evaluate((target) => {
@@ -95,6 +150,7 @@ async function checkDesktop(page) {
   assert.notEqual(await sky(), moonlight);
   await page.click('#slim');
   assert.equal(await page.textContent('#meals'), '3 meals');
+  await checkGallery(page);
   await page.click('#pets');
   await page.locator('.choice').nth(1).click();
   assert.equal(await page.textContent('#meals'), '0 meals');
@@ -122,6 +178,20 @@ async function checkMobile(page) {
   await page.tap('#dark');
   await page.tap('#close');
   assert.equal(await page.locator('body.dark').count(), 1);
+  await page.setViewportSize({ width: 320, height: 600 });
+  await page.tap('#pets');
+  const fitsDialog = () => page.locator('#modal').evaluate((el) => el.scrollWidth <= el.clientWidth);
+  assert.ok(await fitsDialog());
+  await page.locator('.edit-pet').last().tap();
+  assert.ok(await fitsDialog());
+  await page.fill('#nickname', '🌱'.repeat(20));
+  await page.tap('#saveName');
+  assert.ok(await fitsDialog());
+  await page.locator('.choice').last().tap();
+  assert.equal(await page.textContent('#rename span'), '🌱'.repeat(20));
+  await page.tap('#dress');
+  assert.ok(await fitsDialog());
+  await page.tap('#close');
   for (const width of [320, 390, 430, 655, 656, 768, 1024]) {
     await page.setViewportSize({ width, height: 812 });
     const fits = await page.evaluate(
@@ -156,7 +226,7 @@ async function main() {
       }),
     );
     assert.deepEqual(errors, []);
-    console.log('Standalone demo passed dark mode, desktop, touch, reduced motion and layout checks.');
+    console.log('Standalone demo passed pet gallery, naming, wardrobe, dark mode, touch and layout checks.');
   } finally {
     await browser.close();
   }

@@ -35,6 +35,15 @@ contextBridge.exposeInMainWorld('nibble', {
   saveProfile: (data) => ipcRenderer.invoke('profile:save', data),
   getStartup: () => ipcRenderer.invoke('startup:read'),
   setStartup: (enabled) => ipcRenderer.invoke('startup:set', enabled),
+  checkRelease: () => ipcRenderer.invoke('releases:check'),
+  downloadRelease: (version) => ipcRenderer.invoke('releases:download', version),
+  showRelease: () => ipcRenderer.send('releases:show'),
+  onRelease(callback) {
+    ipcRenderer.on('releases:notice', (_event, version) => callback(version));
+  },
+  onShowRelease(callback) {
+    ipcRenderer.on('releases:show', () => callback());
+  },
   checkUpdates: () => ipcRenderer.invoke('updates:check'),
   onMeal(callback) {
     const listener = (_event, state) => callback(state);

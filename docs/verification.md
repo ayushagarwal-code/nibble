@@ -6,6 +6,13 @@ The [creator’s post](https://x.com/a1x45h/status/2137856857595330860) shows a 
 
 Nibble uses original pixel characters and a canvas meadow. It accepts regular files only. Each valid drop starts a 10-second countdown with an Undo button. After the move, recovery belongs to the operating system. The browser demo can exercise the interactions without access to a native file API.
 
+## Checks for 0.1.3
+
+- Node tests exercise migrations from all three old profile formats, independent progress, custom Unicode names, notification settings and snoozing across restarts. The release tests use a simulated GitHub endpoint and cover missing installers, invalid versions, unexpected URLs, rate limits and network failures.
+- The Electron smoke test exercises the floating update button, manual check, snooze, explicit download and opt-out with a simulated release and browser. It verifies that pending meals still show Undo and block downloads.
+- The offline Chromium suite checks eight distinct portraits, naming a pet while another is active, emoji limits, keyboard and touch interaction, and keeping a custom name, color and accessory after reload.
+- The Windows release workflow checks the previously published installer against its SHA-256 digest, then upgrades to the release candidate. It checks the original companions and settings, the five new pets, customized progress after restarting, video detection, sign-in and removal while retaining both profile snapshots.
+
 ## Checks for 0.1.1
 
 - Node tests cover 20-file and invalid batches, duplicate paths, Unicode, cancellation, mutation during the countdown, failed OS moves and independent pet progress. Versioned profile tests cover migration from 0.1.0, reinstall, interrupted replacement, previous-copy recovery and downgrade protection. Update tests use an injected provider.

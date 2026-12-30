@@ -16,6 +16,7 @@ const {
 const { createMediaMonitor } = require('./media.cjs');
 const { createMeals } = require('./meals.cjs');
 const { createStartup } = require('./startup.cjs');
+const { createReleaseMonitor } = require('./releases.cjs');
 const { createProfile } = require('./profile.cjs');
 const { createUpdates, trustedFeed } = require('./updates.cjs');
 const { nibblePublisher } = require('../package.json');
@@ -106,6 +107,19 @@ function connectProfile() {
   const profile = createProfile(app.getPath('userData'));
   let saved = false;
   let check;
+  const releases = createReleaseMonitor({
+    enabledForBuild: process.platform === 'win32' && app.isPackaged && !nibblePublisher,
+    version: app.getVersion(),
+    openExternal: (url) => shell.openExternal(url),
+    notify(available) {
+      for (const win of [home, pet]) {
+        if (!quitting && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send('releases:notice', available);
+        }
+      }
+    },
+  });
+  app.once('will-quit', () => releases?.stop());
   function syncPreferences(data) {
     if (!quitting) media.setEnabled(data?.autoHideVideo !== false);
     const theme = data?.dark ? 'dark' : 'light';
@@ -123,7 +137,7 @@ function connectProfile() {
       if (trusted(event, home, HOME) || trusted(event, pet, PET)) {
         const data = profile.load();
         if (event.sender === home.webContents) syncPreferences(data);
-        event.returnValue = { ok: true, data, production, supportsMedia };
+        event.returnValue = { ok: true, data, production, supportsMedia, releases: releases?.info() };
         return;
       }
     } catch {
@@ -136,6 +150,7 @@ function connectProfile() {
     try {
       saved = profile.save(data);
       syncPreferences(data);
+      if (saved && !quitting) releases?.configure(data);
     } catch {
       saved = false;
     }
@@ -146,6 +161,19 @@ function connectProfile() {
   });
   ipcMain.handle('startup:set', (event, enabled) => {
     return trusted(event, home, HOME) ? startup.set(enabled) : null;
+  });
+  ipcMain.handle('releases:check', (event) => {
+    if (!releases || !trusted(event, home, HOME) || quitting) return { status: 'disabled' };
+    return releases.check();
+  });
+  ipcMain.handle('releases:download', (event, version) => {
+    if (!releases || !trusted(event, home, HOME) || quitting || meals.busy() || !saved) return false;
+    return releases.open(version);
+  });
+  connect('releases:show', (win) => {
+    if (win !== pet || !releases?.info().available || meals.busy()) return;
+    showHome();
+    home.webContents.send('releases:show');
   });
   ipcMain.handle('updates:check', async (event) => {
     if (!production || !trusted(event, home, HOME)) return 'disabled';

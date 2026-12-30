@@ -19,7 +19,9 @@
   let storageError = false,
     readOnly = false,
     production = false,
-    supportsMedia = false;
+    supportsMedia = false,
+    releaseInfo,
+    releaseUI;
   let state = load(),
     channel;
   let lastTouch = Date.now(),
@@ -47,6 +49,7 @@
         if (!result.ok) throw new Error('Unreadable profile');
         production = result.production;
         supportsMedia = result.supportsMedia;
+        releaseInfo = result.releases;
         if (result.data) return stateFor(result.data);
       } catch {
         readOnly = true;
@@ -436,16 +439,26 @@
     Sprites.body(node.lastChild, p, 'idle', p.belly);
   }
   function pets() {
-    dialog('My pets');
+    dialog(
+      'My pets',
+      '<small id="petHint">Pick a pet. Tap a pencil to rename.</small>' +
+        '<div class="pet-grid"></div>',
+    );
+    const gallery = $('.pet-grid');
     state.herd.forEach((p, i) => {
-      const el = document.createElement('button');
-      el.className = 'choice';
+      const tile = document.createElement('div');
+      tile.className = 'pet-tile';
+      tile.innerHTML =
+        '<button class="choice"><span class="portrait"></span><strong dir="auto"></strong>' +
+        '<small></small></button><button class="edit-pet">' +
+        Icons.icon('pencil') +
+        '</button>';
+      const el = tile.querySelector('.choice');
       el.setAttribute('aria-pressed', i === state.active);
-      el.innerHTML =
-        '<span class="portrait"></span><span><strong></strong><small></small></span>' +
-        (i === state.active ? Icons.icon('check') : '');
+      if (i === state.active) el.insertAdjacentHTML('beforeend', Icons.icon('check'));
+      el.title = p.name + ' · ' + p.story;
       el.querySelector('strong').textContent = p.name;
-      el.querySelector('small').textContent = p.story;
+      el.querySelector('small').textContent = p.species + ' · ' + model.stages[model.stage(p)].title;
       portrait(el.firstChild, p);
       el.onclick = () => {
         creditTime();
@@ -456,7 +469,11 @@
         wake();
         stroke();
       };
-      content.append(el);
+      const edit = tile.querySelector('.edit-pet');
+      edit.title = 'Rename ' + p.name + ' (' + p.species + ')';
+      edit.setAttribute('aria-label', edit.title);
+      edit.onclick = () => editName(i, true);
+      gallery.append(tile);
     });
   }
   function wardrobe() {
@@ -466,7 +483,7 @@
       '<div class="portrait large"></div>' +
         '<div><h3>Coat</h3><div class="wrap" id="coats"></div></div>' +
         '<div><h3>Accessory</h3><div class="wrap" id="wear"></div></div>' +
-        '<div class="pair"><button class="btn" id="shuffle">' +
+        '<div class="pair look-actions"><button class="btn" id="shuffle">' +
         Icons.icon('shuffle') +
         'Shuffle</button><button class="btn orange" id="saveLook">Save look</button></div>',
     );
@@ -517,26 +534,77 @@
     preview();
   }
   function rename() {
+    editName(state.active, false);
+  }
+  function editName(index, fromGallery) {
+    const target = state.herd[index];
     dialog(
-      'Rename your pet',
-      '<label for="nickname">Name</label><input type="text" id="nickname" maxlength="16" autocomplete="off"><button class="btn orange" id="saveName">Save name</button>',
+      'Name your pet',
+      '<div class="name-preview"><span class="portrait"></span><div><h3></h3><small></small></div></div>' +
+        '<div class="pair"><label for="nickname">Name</label><small id="nameLimit"></small></div>' +
+        '<input type="text" id="nickname" dir="auto" maxlength="512" autocomplete="off" aria-describedby="nameLimit">' +
+        '<div class="name-ideas"><button class="pill" id="suggestName">' +
+        Icons.icon('shuffle') +
+        'Surprise me</button><button class="pill" id="defaultName"></button></div>' +
+        '<div class="pair name-actions"><button class="btn" id="backToPets">Back</button>' +
+        '<button class="btn orange" id="saveName">Save name</button></div>',
     );
+    portrait($('.name-preview .portrait'), target);
+    $('.name-preview h3').textContent = target.species;
+    $('.name-preview small').textContent = target.story;
+    modal.scrollTop = 0;
     const name = $('#nickname');
-    name.value = pet().name;
-    name.select();
     const submit = $('#saveName');
-    name.oninput = () => {
-      submit.disabled = !model.tidyName(name.value);
-    };
+    const hint = $('#nameLimit');
+    const preset = model.defaultName(index);
+    function validate() {
+      const clean = model.tidyName(name.value);
+      const invalid = clean !== name.value.trim();
+      hint.textContent = invalid ? 'Check length and symbols' : 'Up to ' + model.nameLimit + ' characters';
+      name.setAttribute('aria-invalid', invalid);
+      submit.disabled = !clean || invalid;
+    }
+    function fill(value) {
+      name.value = value;
+      validate();
+    }
+    name.oninput = validate;
     name.onkeydown = (e) => {
-      if (e.key === 'Enter' && !e.isComposing) submit.click();
+      if (e.key !== 'Enter' || e.isComposing) return;
+      // Returning focus to the gallery pencil must not activate it again.
+      e.preventDefault();
+      submit.click();
     };
+    $('#defaultName').textContent = 'Use ' + preset;
+    $('#defaultName').onclick = () => fill(preset);
+    $('#suggestName').onclick = () => {
+      const ideas = [
+        'Nori', 'Boba', 'Peach', 'Miso', 'Waffles', 'Juniper', 'Pickle', 'Basil',
+        'Cookie', 'Bubbles', 'Tofu', 'Sprinkle', 'Chai', 'Marbles', 'Poppy', 'Tater',
+      ];
+      const used = new Set(state.herd.map((p) => p.name));
+      used.add(name.value.trim());
+      const choices = ideas.filter((idea) => !used.has(idea));
+      if (choices.length) fill(choices[Math.floor(Math.random() * choices.length)]);
+    };
+    function back() {
+      pets();
+      content.querySelectorAll('.edit-pet')[index].focus();
+    }
+    $('#backToPets').hidden = !fromGallery;
+    $('#backToPets').onclick = back;
     submit.onclick = () => {
-      pet().name = model.tidyName(name.value) || pet().name;
+      validate();
+      if (submit.disabled) return;
+      state.herd[index].name = model.tidyName(name.value);
       save();
       render();
-      modal.close();
+      if (fromGallery) back();
+      else modal.close();
     };
+    fill(target.name);
+    name.focus();
+    name.select();
   }
   function growth() {
     const current = model.stage(pet());
@@ -643,6 +711,7 @@
         api.position(state.corner);
       };
       $('#quit').onclick = () => api.quit();
+      releaseUI?.settings();
       if (production) {
         $('#quit').insertAdjacentHTML(
           'beforebegin',
@@ -774,6 +843,12 @@
   });
   document.body.classList.toggle('pet-mode', floating);
   applyTheme();
+  if (releaseInfo) {
+    releaseUI = ReleaseNotice({
+      api, floating, info: releaseInfo, state, save, dialog, portrait, pet, modal,
+      busy: () => pending || readOnly,
+    });
+  }
   if (floating) {
     if (channel)
       channel.onmessage = (e) => {

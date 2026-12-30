@@ -706,6 +706,20 @@ select {
   width: 138px;
   margin: -12px auto 0;
 }
+dialog:has(.pet-grid) {
+  width: min(760px, 94vw);
+}
+#petHint {
+  margin-top: -13px;
+}
+.pet-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.pet-tile {
+  position: relative;
+}
 .choice,
 .pill {
   border: 2px solid var(--card-edge);
@@ -714,14 +728,115 @@ select {
   background: var(--card);
 }
 .choice {
-  padding: 9px;
-  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: 20px 8px 12px;
+  flex-direction: column;
+  gap: 2px;
+}
+.choice .portrait {
+  width: 96px;
+  transition: transform 0.18s;
 }
 .choice strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 550 21px var(--display);
 }
 .choice svg {
-  margin-left: auto;
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background: var(--orange);
+  color: #332934;
+  border-radius: 50%;
+  padding: 3px;
+  stroke-width: 3;
+}
+.edit-pet {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  color: var(--description);
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+}
+.edit-pet svg,
+.name-ideas svg {
+  width: 17px;
+  height: 17px;
+}
+.edit-pet:hover,
+.edit-pet:focus-visible {
+  color: var(--ink);
+  background: var(--inset);
+}
+@media (hover: hover) {
+  .choice:hover .portrait {
+    transform: translateY(-3px);
+  }
+}
+@media (max-width: 645px) {
+  dialog:has(.pet-grid) {
+    width: min(440px, 94vw);
+    padding: 16px;
+  }
+  .pet-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .choice {
+    padding: 21px 5px 8px;
+  }
+  .choice .portrait {
+    width: 68px;
+  }
+  .choice strong {
+    font-size: 19px;
+  }
+  #contents .choice small {
+    font-size: 13px;
+  }
+}
+.name-preview,
+.name-ideas {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.name-preview {
+  background: var(--selected);
+  padding: 10px;
+  border-radius: 16px;
+}
+#contents .name-preview h3 {
+  margin-bottom: 2px;
+}
+#contents #nickname {
+  margin-top: -4px;
+  outline-offset: 2px;
+}
+#nameLimit {
+  text-align: right;
+}
+#nickname[aria-invalid='true'] {
+  border-color: #dd5b48;
+}
+.name-ideas {
+  flex-wrap: wrap;
+  margin-top: -5px;
+}
+.name-ideas .pill {
+  gap: 5px;
+  font-size: 14px;
+  padding-inline: 9px;
+}
+.look-actions .btn,
+.name-actions .btn {
+  padding-inline: 8px;
 }
 .choice:hover,
 .pill:hover {
@@ -739,6 +854,27 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+#coats,
+#wear {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#coats {
+  justify-items: center;
+}
+@media (min-width: 450px) {
+  #coats {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+#wear .pill {
+  padding-inline: 0;
+}
+@media (max-width: 370px) {
+  #wear .pill {
+    font-size: 14px;
+  }
 }
 .swatch {
   width: 38px;
@@ -1118,7 +1254,51 @@ input[type='checkbox'] {
 .pet-mode .scene:has(#message:not([hidden])) .grip {
   display: none;
 }
-.choice > span:nth-child(2) {
-  min-width: 0;
-  overflow-wrap: anywhere;
+
+#releaseNotice {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 17px;
+  gap: 7px;
+  border-radius: 21px;
+}
+#releaseNotice svg {
+  width: 18px;
+}
+.release-card {
+  text-align: center;
+}
+.release-settings {
+  display: grid;
+  gap: 10px;
+  padding-block: 15px;
+  border-block: 2px dashed var(--card-edge);
+}
+.release-settings .pill {
+  padding: 8px 14px;
+}
+.pet-mode #releaseNotice {
+  position: absolute;
+  top: 4px;
+  left: 51px;
+  font-size: 15px;
+  height: 28px;
+  padding: 0 9px;
+  border-width: 2px;
+  box-shadow: 0 2px var(--shadow);
+}
+.pet-mode .scene:has(#releaseNotice:not([hidden])) .bubble,
+.scene:has(#message:not([hidden])) #releaseNotice,
+.dragging #releaseNotice {
+  display: none;
+}
+@media (max-width: 580px) {
+  header:has(#releaseNotice:not([hidden])) h1 {
+    font-size: 0;
+    gap: 0;
+  }
+  #releaseNotice {
+    padding: 0 9px;
+    font-size: 15px;
+  }
 }

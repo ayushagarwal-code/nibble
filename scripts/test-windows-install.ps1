@@ -108,7 +108,8 @@ foreach ($target in $PreviousVersion, $package.version) {
     $schema = switch ($target) {
         '0.1.0' { 1 }
         '0.1.1' { 2 }
-        default { 3 }
+        '0.1.2' { 3 }
+        default { 4 }
     }
     $setup = if ($upgrade) { $InstallerPath } else { $baseline }
     Invoke-NibbleSetup $setup
@@ -135,12 +136,21 @@ foreach ($target in $PreviousVersion, $package.version) {
     try {
         Wait-NibbleWindow $app -Startup:$upgrade
         $state = Get-Content -Raw $profilePath | ConvertFrom-Json
-        if ($state.data.herd.Count -ne 3) { throw 'Expected three pets.' }
+        $expectedPets = if ($schema -lt 4) { 3 } else { 8 }
+        if ($state.data.herd.Count -ne $expectedPets) { throw "Expected $expectedPets pets." }
+        if ($schema -eq 4) {
+            if ($state.data.updateNotices -isnot [bool] -or -not $state.data.updateNotices -or $state.data.remindAfter -ne 0) {
+                throw 'Expected automatic update notifications and no active reminder.'
+            }
+            if (($state.data.herd[3..7].name -join ',') -cne 'Biscuit,Ember,Bao,Pebble,Pip') {
+                throw 'Missing new pets.'
+            }
+        }
         if ($state.version -ne $schema) { throw "Expected a v$schema profile for $target." }
         if ($schema -eq 1) {
             if ($state.data.PSObject.Properties['dark']) { throw 'Unexpected dark mode in v1.' }
         } else {
-            $expectedDark = $upgrade -and $PreviousVersion -eq '0.1.1'
+            $expectedDark = $upgrade -and $PreviousVersion -in @('0.1.1', '0.1.2')
             if ($state.data.dark -isnot [bool] -or $state.data.dark -ne $expectedDark) {
                 throw 'Unexpected dark mode setting.'
             }
@@ -169,9 +179,12 @@ foreach ($target in $PreviousVersion, $package.version) {
         # Only the synthetic baseline needs its profile converted to v1.
         if ($target -eq '0.0.1') {
             $state.version = 1
+            $state.data.herd = @($state.data.herd[0..2])
+            $state.data.PSObject.Properties.Remove('updateNotices')
+            $state.data.PSObject.Properties.Remove('remindAfter')
             $state.data.PSObject.Properties.Remove('dark')
             $state.data.PSObject.Properties.Remove('autoHideVideo')
-        } elseif ($schema -eq 2) {
+        } elseif ($schema -ge 2) {
             $state.data.dark = $true
         }
         $original = $state.data
@@ -193,6 +206,26 @@ foreach ($target in $PreviousVersion, $package.version) {
         $saved = (Get-FileHash $profilePath).Hash
         $savedBackup = (Get-FileHash $backup).Hash
     }
+}
+
+# Reopen a personalized new pet and verify the notification opt-out survives.
+$state = Get-Content -Raw $profilePath | ConvertFrom-Json
+$state.data.active = 7
+$state.data.herd[7].name = 'Chai 🐸'
+$state.data.herd[7].files = 27
+$state.data.herd[7].wear = 'Beanie'
+$state.data.herd[7].coat = 'Rose'
+$state.data.updateNotices = $false
+$state | ConvertTo-Json -Depth 8 | Set-Content $profilePath -Encoding utf8NoBOM
+$app = Start-Process -FilePath $exe -ArgumentList '--startup' -PassThru
+try {
+    Wait-NibbleWindow $app -Startup
+    $reopened = Get-Content -Raw $profilePath | ConvertFrom-Json
+    Assert-NibbleProgress $state.data $reopened.data
+    if ($reopened.data.updateNotices) { throw 'Automatic checks were re-enabled after restart.' }
+    Write-Host 'Passed eight-pet upgrade, custom name, new outfit and notification preference checks.'
+} finally {
+    if (-not $app.HasExited) { $app.Kill($true); $app.WaitForExit() }
 }
 
 if ((Get-NibbleLoginCommand) -cne $command) { throw 'Launching Nibble changed the sign-in command.' }

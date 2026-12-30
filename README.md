@@ -4,16 +4,22 @@
 [![Windows release](https://github.com/ayushagarwal-code/nibble/actions/workflows/release.yml/badge.svg)](https://github.com/ayushagarwal-code/nibble/actions/workflows/release.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-🐾 Three tiny desktop pets with an appetite for clutter. Feed unwanted files to Mochi, Clover, or Maple and watch them grow. Changed your mind? You’ve got 10 seconds to **Undo**.
+🐾 Eight tiny desktop pets with an appetite for clutter. Pick a buddy, give them a name and feed them unwanted files to help them grow. Changed your mind? You’ve got 10 seconds to **Undo**.
 
 **[Download Nibble for Windows x64 (.exe)](https://github.com/ayushagarwal-code/nibble/releases/latest/download/Nibble-windows.exe)** · [SHA-256 checksum](https://github.com/ayushagarwal-code/nibble/releases/latest/download/Nibble-windows.exe.sha256) · [All releases](https://github.com/ayushagarwal-code/nibble/releases)
 
-Run `Nibble-windows.exe`, then open **Nibble** from the Start menu. Windows may show **Unknown Publisher**. GitHub signs the [build record](docs/windows.md#verify-the-download) so you can verify the download. This version uses manual updates.
+Run `Nibble-windows.exe`, then open **Nibble** from the Start menu. Windows may show **Unknown Publisher**. GitHub signs the [build record](docs/windows.md#verify-the-download) so you can verify the download. Nibble checks for new releases automatically. You choose when to download and install them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/nibble-dark.png">
   <img src="docs/nibble.png" alt="Mochi, a ginger cat, waiting for a snack in a pixel meadow">
 </picture>
+
+## Meet the pets
+
+![Mochi the cat, Clover the bunny, Maple the bear, Biscuit the puppy, Ember the fox, Bao the panda, Pebble the penguin and Pip the frog](docs/pets.png)
+
+Open **My pets** to choose a companion. Tap the pencil on any pet to give them a name up to 20 characters long, including emoji. **Surprise me** suggests names. Customizing one pet leaves the others’ names, outfits and progress alone.
 
 ## Try it without moving files
 
@@ -50,15 +56,17 @@ Folders, symbolic links, special files and unsupported paths are rejected. Nibbl
 
 Nibble stores pet progress and preferences in the current user’s app data folder. It keeps a separate previous snapshot and refuses to overwrite unknown newer formats. It never saves a meal history of file names, paths or contents. The operating system maintains its own Trash records.
 
-To upgrade, choose **Settings → Quit Nibble** and run the new installer under the same Windows account. You can install over the old version. Your pets and settings live in `%APPDATA%\Nibble`. Back up this folder while Nibble is closed before upgrading. See the [Windows guide](docs/windows.md) for signing, upgrades and recovery.
+On Windows, an **Update** button appears by your pet when a newer stable installer is available. Click it to download from GitHub or choose **Remind me tomorrow**. Nibble checks GitHub on startup and daily. To turn that off or check manually, open **Settings**. The request includes no pet details, file information or device identifier. GitHub receives standard connection information, including your IP address.
+
+If you have 0.1.2 or earlier, install this version manually once to receive notifications. To upgrade, choose **Settings → Quit Nibble** and run the new installer under the same Windows account. You can install over the old version. Your pets and settings live in `%APPDATA%\Nibble`. Back up this folder while Nibble is closed before upgrading. See the [Windows guide](docs/windows.md) for signing, upgrades and recovery.
 
 ## Build and test
 
 | Command | What it checks or produces |
 | --- | --- |
-| `npm test` | State, profile migration, file handling, Windows startup, automatic hiding, asset access and update policy |
+| `npm test` | State, profile migration, file handling, Windows startup, automatic hiding, asset access, release checks and update policy |
 | `npm run test:demo` | Builds the standalone page and runs Chromium interactions, touch, reduced motion and layout checks |
-| `npm run smoke` | Runs both Electron windows on headless Linux and checks dark mode, prompt-free drops and Undo with an isolated profile and simulated Trash |
+| `npm run smoke` | Runs both Electron windows on headless Linux and checks update notifications, dark mode, prompt-free drops and Undo with an isolated profile and simulated Trash |
 | `npm run package` | Unpacked desktop application for the current system |
 | `npm run dist:win` | Windows x64 per-user NSIS installer, unsigned by default. Requires [Windows build tools](docs/windows.md#local-builds) |
 

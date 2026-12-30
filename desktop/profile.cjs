@@ -6,8 +6,10 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual: equal } = require('node:util');
 const model = require('../ui/model.js');
 
-const VERSION = 3;
-const coats = ['Ginger', 'Snow', 'Cocoa', 'Storm', 'Honey', 'Lilac'];
+const VERSION = 4;
+const legacyCoats = ['Ginger', 'Snow', 'Cocoa', 'Storm', 'Honey', 'Lilac'];
+const legacyWears = ['None', 'Bell', 'Bow', 'Scarf', 'Sprout', 'Crown'];
+const coats = [...legacyCoats, 'Mint', 'Rose'];
 
 function fail(code) {
   throw Object.assign(new Error(code), { code });
@@ -17,6 +19,26 @@ function fail(code) {
 // updating a description cannot make a previously saved profile invalid.
 function persistent({ herd, ...settings }) {
   return { ...settings, herd: herd.map(({ species, story, ...pet }) => pet) };
+}
+
+// v1–v3 stored exactly three pets, with names limited by Unicode code points.
+// Validate those records before adding companions or cleaning legacy controls.
+function validLegacyRecord(record, data) {
+  if (data.active >= 3) return false;
+  data.herd = data.herd.slice(0, 3);
+  for (const [index, pet] of data.herd.entries()) {
+    const name = record.data?.herd?.[index]?.name;
+    if (typeof name !== 'string' || !name || name !== name.trim()) return false;
+    if (Array.from(name).length > 16 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(name))
+      return false;
+    if (!legacyCoats.includes(pet.coat) || !legacyWears.includes(pet.wear)) return false;
+    pet.name = name;
+  }
+  delete data.updateNotices;
+  delete data.remindAfter;
+  if (record.version < 3) delete data.autoHideVideo;
+  if (record.version < 2) delete data.dark;
+  return equal(record, { version: record.version, data });
 }
 
 // Missing (undefined) is different from present but damaged (null). Never
@@ -36,12 +58,9 @@ function read(file) {
   if (version > VERSION) fail('EPROFILE_NEWER');
   if (!Number.isInteger(version) || version < 1) return null;
   const state = model.read(record.data, coats);
-  // Validate the exact shape that version wrote. Only preferences introduced
-  // later may be filled in with the model's defaults.
   const data = persistent(state);
-  if (version < 2) delete data.dark;
-  if (version < 3) delete data.autoHideVideo;
-  return equal(record, { version, data }) ? { version, state } : null;
+  const valid = version < 4 ? validLegacyRecord(record, data) : equal(record, { version, data });
+  return valid ? { version, state } : null;
 }
 
 // The temporary file and destination must be on the same volume. On error
