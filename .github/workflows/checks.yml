@@ -45,6 +45,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
           npm.cmd run dist:win
           if ($LASTEXITCODE -ne 0) { throw 'Current build failed' }
+      - name: Check media detection and full-screen recovery
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $helper = 'release/win-unpacked/resources/NibbleMedia.exe'
+          if (-not (Test-Path $helper)) { throw 'Missing packaged media helper' }
+          & $helper --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Media classification failed' }
+          powershell.exe -NoProfile -NonInteractive -File ./scripts/test-session.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Video session detection failed' }
       - name: Verify Windows upgrade, sign-in, manual launch and uninstall
         if: runner.os == 'Windows'
         shell: pwsh

@@ -32,11 +32,10 @@ function setup(t) {
   };
 }
 
-function legacyRecord({ herd, dark, ...settings }) {
-  return {
-    version: 1,
-    data: { ...settings, herd: herd.map(({ species, story, ...pet }) => pet) },
-  };
+function legacyRecord({ herd, dark, autoHideVideo, ...settings }, version = 1) {
+  const data = { ...settings, herd: herd.map(({ species, story, ...pet }) => pet) };
+  if (version === 2) data.dark = dark;
+  return { version, data };
 }
 
 function lockFile(t, file) {
@@ -51,41 +50,46 @@ test('a new installation reads all progress and settings from the same user dire
   const { state, dir, profile, primary, backup } = setup(t);
   assert.equal(profile.load(), null);
   state.dark = true;
+  state.autoHideVideo = false;
   assert.equal(profile.save(state), true);
   assert.deepEqual(createProfile(dir).load(), state);
   for (const file of [primary, backup]) {
     const record = JSON.parse(fs.readFileSync(file));
-    assert.equal(record.version, 2);
+    assert.equal(record.version, 3);
     assert.equal(record.data.dark, true);
+    assert.equal(record.data.autoHideVideo, false);
   }
   assert.deepEqual(fs.readdirSync(dir).sort(), ['profile.json', 'profile.previous.json']);
 });
 
-test('saving unchanged v1 progress upgrades both distinct snapshots in light mode', (t) => {
-  const { state, dir, profile, primary, backup } = setup(t);
-  const older = structuredClone(state);
-  older.herd[0].files = 5;
-  older.sound = true;
-  fs.mkdirSync(dir);
-  fs.writeFileSync(primary, JSON.stringify(legacyRecord(state)));
-  fs.writeFileSync(backup, JSON.stringify(legacyRecord(older)));
-  const loaded = profile.load();
-  assert.deepEqual(loaded, state);
-  assert.equal(loaded.dark, false);
-  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 1);
-  profile.save(loaded);
-  for (const [file, snapshot] of [
-    [primary, state],
-    [backup, older],
-  ]) {
-    assert.deepEqual(JSON.parse(fs.readFileSync(file)), {
-      version: 2,
-      data: { ...legacyRecord(snapshot).data, dark: false },
-    });
-  }
-  fs.writeFileSync(primary, '{');
-  assert.deepEqual(createProfile(dir).load(), older);
-});
+for (const version of [1, 2]) {
+  test(`saving unchanged v${version} progress upgrades both distinct snapshots with auto-hide on`, (t) => {
+    const { state, dir, profile, primary, backup } = setup(t);
+    const older = structuredClone(state);
+    older.herd[0].files = 5;
+    older.sound = true;
+    state.dark = version === 2;
+    fs.mkdirSync(dir);
+    fs.writeFileSync(primary, JSON.stringify(legacyRecord(state, version)));
+    fs.writeFileSync(backup, JSON.stringify(legacyRecord(older, version)));
+    const loaded = profile.load();
+    assert.deepEqual(loaded, state);
+    assert.equal(loaded.autoHideVideo, true);
+    assert.equal(JSON.parse(fs.readFileSync(primary)).version, version);
+    profile.save(loaded);
+    for (const [file, snapshot] of [
+      [primary, state],
+      [backup, older],
+    ]) {
+      assert.deepEqual(JSON.parse(fs.readFileSync(file)), {
+        version: 3,
+        data: { ...legacyRecord(snapshot, 2).data, autoHideVideo: true },
+      });
+    }
+    fs.writeFileSync(primary, '{');
+    assert.deepEqual(createProfile(dir).load(), older);
+  });
+}
 
 test('enabling dark mode while recovering a v1 backup retains the previous light profile', (t) => {
   const { state, dir, profile, primary, backup } = setup(t);
@@ -96,12 +100,28 @@ test('enabling dark mode while recovering a v1 backup retains the previous light
   const dark = { ...state, dark: true };
   profile.save(dark);
   assert.deepEqual(createProfile(dir).load(), dark);
-  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 2);
+  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 3);
   fs.rmSync(primary);
   assert.deepEqual(profile.load(), state);
 });
 
-test('v1 must lack dark, v2 must include a boolean and both require complete settings', (t) => {
+test('recovering a dark v2 backup retains progress and a subsequent auto-hide opt-out', (t) => {
+  const { state, dir, profile, primary, backup } = setup(t);
+  state.dark = true;
+  fs.mkdirSync(dir);
+  fs.writeFileSync(primary, '{');
+  fs.writeFileSync(backup, JSON.stringify(legacyRecord(state, 2)));
+  assert.deepEqual(profile.load(), state);
+  const disabled = { ...state, autoHideVideo: false };
+  profile.save(disabled);
+  const reopened = createProfile(dir);
+  assert.deepEqual(reopened.load(), disabled);
+  reopened.save({ ...disabled, sound: true });
+  fs.rmSync(primary);
+  assert.deepEqual(reopened.load(), disabled);
+});
+
+test('each profile version requires exactly its own settings and boolean types', (t) => {
   const { state, dir, profile, primary } = setup(t);
   fs.mkdirSync(dir);
   const { data } = legacyRecord(state);
@@ -109,12 +129,18 @@ test('v1 must lack dark, v2 must include a boolean and both require complete set
   for (const record of [
     { version: 1, data: { ...data, dark: false } },
     { version: 1, data: { ...data, dark: true } },
+    { version: 1, data: { ...data, autoHideVideo: true } },
     { version: 1, data: incomplete },
     { version: 1, data: { ...data, path: primary } },
     { version: 1, data, unknown: true },
     { version: 2, data },
     { version: 2, data: { ...data, dark: 'true' } },
     { version: 2, data: { ...incomplete, dark: true } },
+    { version: 2, data: { ...data, dark: false, autoHideVideo: false } },
+    { version: 3, data: { ...data, dark: false } },
+    { version: 3, data: { ...data, autoHideVideo: true } },
+    { version: 3, data: { ...data, dark: true, autoHideVideo: 'false' } },
+    { version: 2.5, data: { ...data, dark: true } },
   ]) {
     const raw = JSON.stringify(record);
     fs.writeFileSync(primary, raw);
@@ -158,10 +184,10 @@ test('a downgrade refuses to replace a newer version in either location', (t) =>
   profile.save(state);
   for (const file of [primary, backup]) {
     const original = fs.readFileSync(file);
-    fs.writeFileSync(file, '{"version":3}');
+    fs.writeFileSync(file, '{"version":4}');
     assert.throws(profile.load, { code: 'EPROFILE_NEWER' });
     assert.throws(() => profile.save(state), { code: 'EPROFILE_NEWER' });
-    assert.equal(fs.readFileSync(file, 'utf8'), '{"version":3}');
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"version":4}');
     fs.writeFileSync(file, original);
   }
 });
@@ -176,6 +202,7 @@ test('invalid state, extra fields and path arguments cannot replace a profile', 
     { ...state, path: primary },
     { ...state, active: 3 },
     { ...state, dark: 1 },
+    { ...state, autoHideVideo: 0 },
   ]) {
     assert.throws(() => profile.save(value), { code: 'EPROFILE_INVALID' });
   }
@@ -192,12 +219,12 @@ test('an interrupted v1 migration keeps both snapshots readable and retries on s
   const locked = lockFile(t, primary);
   assert.throws(() => profile.save(state), { code: 'EBUSY' });
   assert.equal(fs.readFileSync(primary, 'utf8'), legacy);
-  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 2);
+  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 3);
   assert.deepEqual(profile.load(), state);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['profile.json', 'profile.previous.json']);
   locked.mock.restore();
   profile.save(state);
-  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 2);
+  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 3);
   fs.rmSync(primary);
   assert.deepEqual(profile.load(), older);
 });

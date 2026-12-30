@@ -105,7 +105,11 @@ function Assert-NibbleProgress($Before, $After) {
 
 foreach ($target in $PreviousVersion, $package.version) {
     $upgrade = $target -eq $package.version
-    $legacy = -not $upgrade -and $target -eq '0.1.0'
+    $schema = switch ($target) {
+        '0.1.0' { 1 }
+        '0.1.1' { 2 }
+        default { 3 }
+    }
     $setup = if ($upgrade) { $InstallerPath } else { $baseline }
     Invoke-NibbleSetup $setup
     $installed = @($installDirs | ForEach-Object { Join-Path $_ 'Nibble.exe' } | Where-Object { Test-Path $_ })
@@ -114,7 +118,7 @@ foreach ($target in $PreviousVersion, $package.version) {
     $actual = (Get-Item $exe).VersionInfo.ProductVersion
     if (([version]$actual).ToString(3) -ne $target) { throw "Unexpected installed version $actual" }
     $command = Get-NibbleLoginCommand
-    if ($legacy) {
+    if ($schema -eq 1) {
         if ($null -ne $command) { throw 'Unexpected sign-in item in v0.1.0.' }
     } elseif ($command -cne ('"{0}" --startup' -f $exe)) {
         throw "Incorrect sign-in command: $command"
@@ -132,14 +136,23 @@ foreach ($target in $PreviousVersion, $package.version) {
         Wait-NibbleWindow $app -Startup:$upgrade
         $state = Get-Content -Raw $profilePath | ConvertFrom-Json
         if ($state.data.herd.Count -ne 3) { throw 'Expected three pets.' }
-        if ($legacy) {
-            if ($state.version -ne 1 -or $state.data.PSObject.Properties['dark']) {
-                throw 'Expected the original v1 profile.'
+        if ($state.version -ne $schema) { throw "Expected a v$schema profile for $target." }
+        if ($schema -eq 1) {
+            if ($state.data.PSObject.Properties['dark']) { throw 'Unexpected dark mode in v1.' }
+        } else {
+            $expectedDark = $upgrade -and $PreviousVersion -eq '0.1.1'
+            if ($state.data.dark -isnot [bool] -or $state.data.dark -ne $expectedDark) {
+                throw 'Unexpected dark mode setting.'
             }
-        } elseif ($state.version -ne 2 -or
-            $state.data.dark -isnot [bool] -or $state.data.dark) { throw 'Expected a light v2 profile.' }
+        }
+        if ($schema -lt 3) {
+            if ($state.data.PSObject.Properties['autoHideVideo']) { throw 'Unexpected legacy auto-hide setting.' }
+        } elseif ($state.data.autoHideVideo -isnot [bool] -or -not $state.data.autoHideVideo) {
+            throw 'Expected video auto-hide enabled by default.'
+        }
         if ($upgrade) {
             Assert-NibbleProgress $original $state.data
+            & (Join-Path $PSScriptRoot 'test-media.ps1') -PetProcessId $app.Id
             # The installed app must reopen the meadow in the running instance.
             $second = Start-Process -FilePath $exe -PassThru
             try {
@@ -154,9 +167,12 @@ foreach ($target in $PreviousVersion, $package.version) {
     }
     if (-not $upgrade) {
         # Only the synthetic baseline needs its profile converted to v1.
-        if (-not $legacy) {
+        if ($target -eq '0.0.1') {
             $state.version = 1
             $state.data.PSObject.Properties.Remove('dark')
+            $state.data.PSObject.Properties.Remove('autoHideVideo')
+        } elseif ($schema -eq 2) {
+            $state.data.dark = $true
         }
         $original = $state.data
         $original.active = 1
@@ -195,4 +211,4 @@ if ((Test-Path $exe) -or $null -ne (Get-NibbleLoginCommand)) {
 if ((Get-FileHash $profilePath).Hash -ne $primaryHash -or (Get-FileHash $backup).Hash -ne $backupHash) {
     throw 'Uninstall changed the saved profile or backup.'
 }
-Write-Host 'Passed Windows upgrade, v1 migration, sign-in, manual launch and uninstall checks.'
+Write-Host 'Passed Windows upgrade, profile migration, sign-in, manual launch and uninstall checks.'

@@ -104,6 +104,11 @@ async function smoke() {
   const home = find('home');
   const pet = find('pet');
   assert.equal(home.isVisible(), false);
+  playback(true);
+  assert.equal(pet.isVisible(), false);
+  playback(false);
+  assert.equal(pet.isVisible(), true);
+  assert.equal(home.isVisible(), false);
   await run(pet, 'document.querySelector("#buddy").click()');
   await until(() => home.isVisible(), 'home after sign-in');
   for (const win of [home, pet]) {
@@ -138,6 +143,10 @@ async function smoke() {
   assert.deepEqual(errors, []);
   assert.equal(await run(pet, 'Boolean(document.querySelector("[data-meal]"))'), false);
   assert.equal(await run(home, 'document.querySelector("#settings").disabled'), true);
+  await run(home, 'nibble.hideHome()');
+  await until(() => !home.isVisible() && pet.isVisible(), 'floating Undo');
+  playback(true);
+  assert.equal(pet.isVisible(), true);
   assert.equal(await run(pet, 'document.querySelector("#undo").checkVisibility()'), true);
   await run(pet, 'document.querySelector("#undo").click()');
   for (const win of [home, pet]) {
@@ -146,6 +155,11 @@ async function smoke() {
   assert.deepEqual(moves, []);
   assert.equal(readFileSync(file, 'utf8'), 'untouched');
 
+  assert.equal(pet.isVisible(), false);
+  playback(false);
+  assert.equal(pet.isVisible(), true);
+  await run(pet, 'nibble.showHome()');
+  await until(() => home.isVisible(), 'home after playback');
   // After Undo, drop again in the meadow. Let the whole countdown elapse
   // with no further interaction and observe the single simulated OS move.
   const started = Date.now();
@@ -173,6 +187,11 @@ const timeout = setTimeout(() => {
 const startup = require('../desktop/startup.cjs');
 const createStartup = startup.createStartup;
 startup.createStartup = (app) => ({ ...createStartup(app), isLogin: () => true });
+let playback;
+require('../desktop/media.cjs').createMediaMonitor = ({ onChange }) => {
+  playback = onChange;
+  return { setEnabled() {}, stop() {} };
+};
 require('../desktop/main.cjs');
 app
   .whenReady()

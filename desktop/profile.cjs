@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual: equal } = require('node:util');
 const model = require('../ui/model.js');
 
-const VERSION = 2;
+const VERSION = 3;
 const coats = ['Ginger', 'Snow', 'Cocoa', 'Storm', 'Honey', 'Lilac'];
 
 function fail(code) {
@@ -34,13 +34,13 @@ function read(file) {
   }
   const version = record?.version;
   if (version > VERSION) fail('EPROFILE_NEWER');
-  if (version !== 1 && version !== VERSION) return null;
+  if (!Number.isInteger(version) || version < 1) return null;
   const state = model.read(record.data, coats);
-  // Only the dark preference was absent in v1. Validate the exact old shape
-  // before using the model's light default, so damaged data is never repaired
-  // by silently replacing progress or settings with defaults.
+  // Validate the exact shape that version wrote. Only preferences introduced
+  // later may be filled in with the model's defaults.
   const data = persistent(state);
-  if (version === 1) delete data.dark;
+  if (version < 2) delete data.dark;
+  if (version < 3) delete data.autoHideVideo;
   return equal(record, { version, data }) ? { version, state } : null;
 }
 

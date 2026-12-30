@@ -2,17 +2,41 @@
 
 Nibble uses an x64 Electron payload and a per-user NSIS installer. Keep the product name `Nibble`, package name `nibble-desktop`, application ID `io.github.ayushagarwal-code.nibble`, install scope and user data path stable. Review changes to any of them as migrations.
 
+## Verify the download
+
+Download `Nibble-windows.exe` and `Nibble-windows.exe.sha256` from [GitHub Releases](https://github.com/ayushagarwal-code/nibble/releases/latest). Compare the hash against the checksum and check the signed build record with a recent [GitHub CLI](https://cli.github.com/).
+
+```powershell
+Get-FileHash .\Nibble-windows.exe -Algorithm SHA256
+Get-Content .\Nibble-windows.exe.sha256
+gh attestation verify .\Nibble-windows.exe --repo ayushagarwal-code/nibble --signer-workflow ayushagarwal-code/nibble/.github/workflows/release.yml
+```
+
+The attestation ties the file to its repository, workflow and source commit. Windows uses a separate Authenticode certificate to identify publishers. The current installer has no such certificate and may show **Unknown Publisher**. Download and install upgrades manually under the same Windows account.
+
 ## Starting with Windows
 
 The installer enables **Start with Windows** for the current user. At sign-in Nibble starts with just the floating pet. Click it or open Nibble from Start to see the meadow. This runs in your interactive desktop session with your regular permissions. No administrator access is required.
 
 You can switch this off under **Settings → Start with Windows** or in Windows **Settings → Apps → Startup**. An in-place upgrade keeps that choice. Uninstalling removes the sign-in command without deleting pet progress. Development runs never register a login item.
 
+## Automatic hiding
+
+In the installed Windows app, **Settings → Hide during videos and full screen** controls the floating pet. You can always open the meadow from the Start menu. Turning the switch off stops the local helper and brings the pet back. The setting is on by default. A pending file drop keeps Undo accessible.
+
+Once a second, Nibble checks whether the active window covers its monitor or Windows reports an active video session. Pausing or stopping playback brings the pet back after a brief delay if you have also left full screen. A full-screen game or presentation hides the pet too. A player that does not register with Windows can only be detected in full screen. Some browsers classify video as music, so browser audio can trigger the same behavior.
+
+The helper uses playback state, media type, the source app identifier when needed, and window geometry. It never reads URLs or titles, captures the screen, or sends playback data anywhere. If detection fails, the pet returns automatically.
+
 ## Local builds
 
-Use a Windows x64 build machine with Node.js 24 and a clean checkout. Run `npm ci`, `npm test` and `npm run dist:win`. The default output is `release/Nibble-Setup-<version>-x64-unsigned.exe`. The build command never uploads artifacts. Linux cross-builds also need working NSIS and Wine tooling.
+Use a Windows x64 build machine with Node.js 24, Visual Studio Build Tools (Desktop development with C++ and a recent Windows SDK), and a clean checkout. Run `npm ci`, `npm test` and `npm run dist:win`. The default output is `release/Nibble-Setup-<version>-x64-unsigned.exe`. The build command never uploads artifacts. For Linux cross-builds, run `./scripts/build-media.ps1` on Windows first, copy `dist/native/NibbleMedia.exe` to the same relative path, and install NSIS and Wine on Linux.
 
 For development signing, set `NIBBLE_SIGNING=test` and point `NIBBLE_TEST_KEYS` to an absolute directory **outside the checkout** containing a disposable code signing certificate (`test.crt`) and key (`test.key`). Use `OSSLSIGNCODE` to select a local osslsigncode executable if needed. Run the same build command. The hook signs each binary with SHA-256 and verifies it against that test certificate. Windows may block this build. Never ask users to install a test root, disable SmartScreen or trust the test key. Keep the installer out of public releases.
+
+## Publish a GitHub-verified installer
+
+Bump the version in `package.json` and the lockfile. Run **Actions → Windows release → Run workflow** on `main`. On Windows the workflow tests the current installer, including an upgrade from the published 0.1.1 installer after checking its SHA-256 hash. A separate job verifies the checksum, signs and verifies the build record, then prepares a draft with the EXE and its checksum. Review the assets and release notes and publish the draft as the latest release. Keep the asset names stable for the README links. The workflow creates no updater feed.
 
 ## Prepare a trusted release
 
@@ -33,6 +57,6 @@ A test build requires a manual install of the first trusted release. A publisher
 3. Rehearse a signed update, decline both prompts separately, interrupt a download, then complete one upgrade. Confirm that a mismatched publisher is refused. Do this on a controlled release channel with a dedicated test build and repository.
 4. If startup reports a damaged profile, quit before investigating. Copy the data directory first. The app can fall back from `profile.json` to `profile.previous.json`. Both contain a format version. Keep both files when backing up. If both are unreadable or from a newer version, use the matching app version or restore a known-good copy while the app is closed.
 
-Nibble 0.1.1 migrates both version 1 profile snapshots to version 2 on save. Light mode is the default. Keep a copy of the old snapshots if you plan to downgrade, as 0.1.0 cannot read version 2.
+Nibble 0.1.2 migrates both version 1 and version 2 profiles to version 3 on save. It preserves the previous snapshot and adds automatic hiding. Keep a copy of the old snapshots if you plan to downgrade. Older versions cannot read version 3.
 
 Each save writes a temporary file in the same directory, flushes it and renames it. The last valid snapshot is kept separately. Time is saved periodically, so a crash can lose recent seconds. No storage scheme guarantees zero loss. Profile backups do not contain files sent to the Recycle Bin.

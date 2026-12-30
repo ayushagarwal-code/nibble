@@ -30,7 +30,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
     npm.cmd run dist:win
     if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
-    foreach ($file in @($installer, 'release/win-unpacked/Nibble.exe', 'release/win-unpacked/resources/elevate.exe')) {
+    foreach ($file in @($installer, 'release/win-unpacked/Nibble.exe', 'release/win-unpacked/resources/elevate.exe', 'release/win-unpacked/resources/NibbleMedia.exe')) {
         $sig = Get-AuthenticodeSignature -LiteralPath $file
         if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $Thumbprint -or -not $sig.TimeStamperCertificate) {
             throw "Trusted, timestamped Authenticode signature required for $file"

@@ -13,6 +13,7 @@ const {
   session,
   shell,
 } = require('electron');
+const { createMediaMonitor } = require('./media.cjs');
 const { createMeals } = require('./meals.cjs');
 const { createStartup } = require('./startup.cjs');
 const { createProfile } = require('./profile.cjs');
@@ -30,11 +31,21 @@ let corner = 'bottom-right';
 let quitting = false;
 let waitingForMove = false;
 let mealState = 'idle';
+let mediaActive = false;
+const supportsMedia = process.platform === 'win32' && app.isPackaged;
+const media = createMediaMonitor({
+  executable: supportsMedia ? join(process.resourcesPath, 'NibbleMedia.exe') : null,
+  onChange(active) {
+    mediaActive = active;
+    syncPet();
+  },
+});
 
 const meals = createMeals({
   trashItem: (file) => shell.trashItem(file),
   notify(state) {
     mealState = state.type;
+    syncPet();
     for (const win of [home, pet]) {
       if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
         try {
@@ -63,8 +74,10 @@ function syncPet() {
   const b = pet.getBounds();
   const overlap =
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  if (home.isVisible() && !home.isMinimized() && home.isFocused() && overlap) {
-    pet.hide();
+  const homeCoversPet = home.isVisible() && !home.isMinimized() && home.isFocused() && overlap;
+  // Keep Undo reachable if playback begins during a file countdown.
+  if (homeCoversPet || (mediaActive && mealState !== 'pending')) {
+    if (pet.isVisible()) pet.hide();
   } else if (!pet.isVisible()) {
     pet.showInactive();
   }
@@ -93,7 +106,8 @@ function connectProfile() {
   const profile = createProfile(app.getPath('userData'));
   let saved = false;
   let check;
-  function syncTheme(data) {
+  function syncPreferences(data) {
+    if (!quitting) media.setEnabled(data?.autoHideVideo !== false);
     const theme = data?.dark ? 'dark' : 'light';
     if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
   }
@@ -108,8 +122,8 @@ function connectProfile() {
     try {
       if (trusted(event, home, HOME) || trusted(event, pet, PET)) {
         const data = profile.load();
-        if (event.sender === home.webContents) syncTheme(data);
-        event.returnValue = { ok: true, data, production };
+        if (event.sender === home.webContents) syncPreferences(data);
+        event.returnValue = { ok: true, data, production, supportsMedia };
         return;
       }
     } catch {
@@ -121,7 +135,7 @@ function connectProfile() {
     if (!trusted(event, home, HOME)) return false;
     try {
       saved = profile.save(data);
-      syncTheme(data);
+      syncPreferences(data);
     } catch {
       saved = false;
     }
@@ -297,6 +311,7 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     quitting = true;
+    media.stop();
     meals.cancel();
   });
   app

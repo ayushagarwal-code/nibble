@@ -1,5 +1,9 @@
 'use strict';
 
+const { execFileSync } = require('node:child_process');
+const { existsSync } = require('node:fs');
+const { join } = require('node:path');
+
 const mode = process.env.NIBBLE_SIGNING || 'unsigned';
 const production = mode === 'release';
 const test = mode === 'test';
@@ -40,7 +44,18 @@ module.exports = {
   extraMetadata: { nibblePublisher: production ? publisher : null },
   publish: production ? [{ provider: 'github', owner: 'ayushagarwal-code', repo: 'nibble' }] : null,
   toolsets: { wine: '1.0.1' },
+  beforePack({ electronPlatformName }) {
+    if (electronPlatformName !== 'win32') return;
+    if (process.platform === 'win32') {
+      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File',
+        join(__dirname, 'scripts', 'build-media.ps1')], { stdio: 'inherit' });
+    }
+    if (!existsSync(join(__dirname, 'dist/native/NibbleMedia.exe'))) {
+      throw new Error('Build the x64 NibbleMedia helper on Windows before cross-packaging.');
+    }
+  },
   win: {
+    extraResources: [{ from: 'dist/native/NibbleMedia.exe', to: 'NibbleMedia.exe' }],
     icon: 'build/icon.ico',
     target: ['nsis'],
     forceCodeSigning: test || production,

@@ -18,7 +18,8 @@
   const stateFor = (raw) => model.read(raw, colors);
   let storageError = false,
     readOnly = false,
-    production = false;
+    production = false,
+    supportsMedia = false;
   let state = load(),
     channel;
   let lastTouch = Date.now(),
@@ -45,6 +46,7 @@
         const result = api.loadProfile();
         if (!result.ok) throw new Error('Unreadable profile');
         production = result.production;
+        supportsMedia = result.supportsMedia;
         if (result.data) return stateFor(result.data);
       } catch {
         readOnly = true;
@@ -622,6 +624,13 @@
       motion(['none', 'rotate(7deg)', 'rotate(-7deg)', 'rotate(5deg)', 'none'], 540);
     };
     if (api) {
+      if (supportsMedia) {
+        $('#startupRow').insertAdjacentHTML(
+          'afterend',
+          '<label class="pair">Hide during videos and full screen<input type="checkbox" id="autoHideVideo"></label>',
+        );
+        toggle('#autoHideVideo', 'autoHideVideo', () => {});
+      }
       void startupSetting();
       toggle('#pin', 'pin', api.pin);
       for (const value of model.corners) {

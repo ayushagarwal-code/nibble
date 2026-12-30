@@ -3,6 +3,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const model = require('../ui/model.js');
 
+test('video auto-hide defaults on and remembers an explicit opt-out independently of pinning', () => {
+  assert.equal(model.read(null, []).autoHideVideo, true);
+  const original = model.read({ pin: false, dark: true, herd: [{ name: 'Ada', files: 7 }] }, []);
+  assert.equal(original.autoHideVideo, true);
+  for (const autoHideVideo of [null, undefined, true, 'false', 0, {}]) {
+    assert.deepEqual(model.read({ ...original, autoHideVideo }, []), original);
+  }
+  const disabled = { ...original, autoHideVideo: false };
+  assert.deepEqual(model.read(disabled, []), disabled);
+  assert.deepEqual(model.read({ ...disabled, autoHideVideo: true }, []), original);
+});
+
 test('light is the default and only a boolean true enables dark mode', () => {
   assert.equal(model.read(null, []).dark, false);
   const original = model.read({ sunset: true, herd: [{ name: 'Sage', files: 12 }] }, []);

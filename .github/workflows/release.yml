@@ -37,27 +37,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Current build failed' }
           New-Item -ItemType Directory -Path publish
           Copy-Item "release/Nibble-Setup-$version-x64-unsigned.exe" publish/Nibble-windows.exe
-      - name: Check out Nibble 0.1.0 for the upgrade rehearsal
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: 57d1fec495cc5e204d23da047e9ce0701e2170ee
-          path: baseline
-          persist-credentials: false
-      - name: Build 0.1.0 from its original source
-        working-directory: baseline
+      - name: Check media detection and full-screen recovery
         shell: pwsh
         run: |
-          npm.cmd ci
-          if ($LASTEXITCODE -ne 0) { throw 'Baseline dependencies failed' }
-          npm.cmd run dist:win
-          if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
-          Copy-Item release/Nibble-Setup-0.1.0-x64-unsigned.exe ../release/
+          $helper = 'release/win-unpacked/resources/NibbleMedia.exe'
+          if (-not (Test-Path $helper)) { throw 'Missing packaged media helper' }
+          & $helper --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Media classification failed' }
+          powershell.exe -NoProfile -NonInteractive -File ./scripts/test-session.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Video session detection failed' }
+      - name: Verify the published 0.1.1 installer for the upgrade rehearsal
+        shell: pwsh
+        run: |
+          $baseline = 'release/Nibble-Setup-0.1.1-x64-unsigned.exe'
+          Invoke-WebRequest 'https://github.com/ayushagarwal-code/nibble/releases/download/v0.1.1/Nibble-windows.exe' -OutFile $baseline
+          if ((Get-FileHash $baseline -Algorithm SHA256).Hash -ne 'e9f75d0369e0dd13f5fe58a99211f8b6cd8182eb7e6bd234a4e0b7515f9baa62') {
+            throw 'Unexpected baseline installer'
+          }
       - name: Install, upgrade, check pet progress and uninstall
         shell: pwsh
         run: |
           $exe = (Resolve-Path publish/Nibble-windows.exe).Path
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          ./scripts/test-windows-install.ps1 -PreviousVersion '0.1.0' -InstallerPath $exe
+          ./scripts/test-windows-install.ps1 -PreviousVersion '0.1.1' -InstallerPath $exe
           if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $hash) { throw 'Installer changed during testing' }
           "$hash  Nibble-windows.exe" | Set-Content "$exe.sha256" -Encoding ascii
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -1,6 +1,14 @@
 # Nibble
 
+[![Release](https://img.shields.io/github/v/release/ayushagarwal-code/nibble)](https://github.com/ayushagarwal-code/nibble/releases/latest)
+[![Windows release](https://github.com/ayushagarwal-code/nibble/actions/workflows/release.yml/badge.svg)](https://github.com/ayushagarwal-code/nibble/actions/workflows/release.yml)
+[![MIT license](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 🐾 Three tiny desktop pets with an appetite for clutter. Feed unwanted files to Mochi, Clover, or Maple and watch them grow. Changed your mind? You’ve got 10 seconds to **Undo**.
+
+**[Download Nibble for Windows x64 (.exe)](https://github.com/ayushagarwal-code/nibble/releases/latest/download/Nibble-windows.exe)** · [SHA-256 checksum](https://github.com/ayushagarwal-code/nibble/releases/latest/download/Nibble-windows.exe.sha256) · [All releases](https://github.com/ayushagarwal-code/nibble/releases)
+
+Run `Nibble-windows.exe`, then open **Nibble** from the Start menu. Windows may show **Unknown Publisher**. GitHub signs the [build record](docs/windows.md#verify-the-download) so you can verify the download. This version uses manual updates.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/nibble-dark.png">
@@ -13,7 +21,7 @@
 
 For a single offline HTML file, run `npm run demo` with Node.js 22.12 or newer. Open `dist/Nibble.html`. No dependency install is needed for this command.
 
-## Run the desktop app
+## Run the desktop app from source
 
 Use Node.js 24 LTS and npm. The first launch downloads Electron.
 
@@ -29,6 +37,7 @@ npm start
 - **Dress up** previews a look before saving it. Sound is optional and off by default. Nibble respects reduced motion.
 - **Settings → Dark mode** brings out the crescent moon and fireflies. Turn on **Sunset meadow** for twilight. Your theme stays the same when you reopen Nibble.
 - **Settings → Start with Windows** is on by default in the Windows installer. When you sign in, just the floating pet appears. Turn it off here or in Windows Startup Apps.
+- **Settings → Hide during videos and full screen** is on by default in the Windows installer. Your floating pet steps away while a video plays or a window fills the screen. It comes back a second or two after both end. Undo stays available during a countdown. Some browsers report music and video the same way, so browser audio can also hide the pet. [How detection works](docs/windows.md#automatic-hiding).
 - Closing the meadow keeps the pet running. Use Settings → Quit Nibble to exit.
 
 ## Before feeding a real file
@@ -41,17 +50,17 @@ Folders, symbolic links, special files and unsupported paths are rejected. Nibbl
 
 Nibble stores pet progress and preferences in the current user’s app data folder. It keeps a separate previous snapshot and refuses to overwrite unknown newer formats. It never saves a meal history of file names, paths or contents. The operating system maintains its own Trash records.
 
-The browser demo and development builds work offline after setup. Trusted Windows releases can check GitHub Releases manually or on launch if you opt in. They ask before downloading and restarting. The test build uses a local development signature and cannot receive production updates. See the [Windows guide](docs/windows.md) for signing, upgrades and recovery.
+To upgrade, choose **Settings → Quit Nibble** and run the new installer under the same Windows account. You can install over the old version. Your pets and settings live in `%APPDATA%\Nibble`. Back up this folder while Nibble is closed before upgrading. See the [Windows guide](docs/windows.md) for signing, upgrades and recovery.
 
 ## Build and test
 
 | Command | What it checks or produces |
 | --- | --- |
-| `npm test` | State, profile migration, file handling, Windows startup, asset access and update policy |
+| `npm test` | State, profile migration, file handling, Windows startup, automatic hiding, asset access and update policy |
 | `npm run test:demo` | Builds the standalone page and runs Chromium interactions, touch, reduced motion and layout checks |
 | `npm run smoke` | Runs both Electron windows on headless Linux and checks dark mode, prompt-free drops and Undo with an isolated profile and simulated Trash |
 | `npm run package` | Unpacked desktop application for the current system |
-| `npm run dist:win` | Windows x64 per-user NSIS installer, unsigned by default |
+| `npm run dist:win` | Windows x64 per-user NSIS installer, unsigned by default. Requires [Windows build tools](docs/windows.md#local-builds) |
 
 The browser test defaults to `/usr/bin/chromium`. Set `CHROME_BIN` to another installed Chromium or Chrome executable. The CJS tests use disposable fixtures. No automated test in the repository moves your files to the system Trash.
 
