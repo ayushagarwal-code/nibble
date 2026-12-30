@@ -1,0 +1,36 @@
+{
+  "name": "nibble-desktop",
+  "productName": "Nibble",
+  "version": "0.1.0",
+  "description": "A tiny desktop companion that takes unwanted files to the system Trash.",
+  "author": "Nibble contributors",
+  "license": "MIT",
+  "main": "desktop/main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "demo": "node scripts/demo.cjs",
+    "package": "electron-builder --config electron-builder.cjs --dir --publish never",
+    "smoke": "node scripts/smoke.cjs",
+    "dist:win": "electron-builder --config electron-builder.cjs --win nsis --x64 --publish never",
+    "test:demo": "npm run demo && node scripts/check-demo.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.62.1"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "repository": "github:ayushagarwal-code/nibble",
+  "overrides": {
+    "semver@7": "7.8.6",
+    "minimatch@9": "11.0.31",
+    "minimatch@10": "11.0.31",
+    "tar@7": "8.2.3"
+  }
+}
