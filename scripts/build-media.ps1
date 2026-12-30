@@ -15,7 +15,7 @@ $previous = $env:NIBBLE_VCVARS
 Push-Location $output
 try {
     $env:NIBBLE_VCVARS = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-    $compile = 'cl.exe /nologo /std:c++17 /EHsc /O2 /MT /W4 /utf-8 /DUNICODE /D_UNICODE /FoNibbleMedia.obj /FeNibbleMedia.exe ..\..\native\windows-media.cpp /link /MACHINE:X64 windowsapp.lib user32.lib dwmapi.lib'
+    $compile = 'cl.exe /nologo /std:c++20 /EHsc /O2 /MT /W4 /utf-8 /DUNICODE /D_UNICODE /FoNibbleMedia.obj /FeNibbleMedia.exe ..\..\native\windows-media.cpp /link /MACHINE:X64 windowsapp.lib user32.lib dwmapi.lib'
     & $env:ComSpec /d /c ('call "%NIBBLE_VCVARS%" >nul && ' + $compile)
     if ($LASTEXITCODE -ne 0) { throw 'NibbleMedia.exe build failed.' }
 } finally {
