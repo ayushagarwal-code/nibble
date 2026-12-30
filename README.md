@@ -1,8 +1,11 @@
 # Nibble
 
-A little pixel pet for your desktop. Drop an unwanted file on Mochi, Clover or Maple and Nibble asks before moving it to your system Trash or Recycle Bin.
+🐾 Three tiny desktop pets with an appetite for clutter. Feed unwanted files to Mochi, Clover, or Maple and watch them grow. Changed your mind? You’ve got 10 seconds to **Undo**.
 
-![Mochi, a ginger cat, waiting for a snack in a pixel meadow](docs/nibble.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/nibble-dark.png">
+  <img src="docs/nibble.png" alt="Mochi, a ginger cat, waiting for a snack in a pixel meadow">
+</picture>
 
 ## Try it without moving files
 
@@ -23,12 +26,14 @@ npm start
 
 - **Float on desktop** hides the meadow. Click the floating pet to return, or right-click for Undo and Quit. Drag the small grip to move it. Settings includes corner placement and always-on-top controls.
 - **My pets** switches companions. Each has its own name, coat, accessory, meals and time together. Tap the age badge for growth milestones. Resetting belly size keeps all progress.
-- **Dress up** previews a look before saving it. The moon changes the scenery. Sound is optional and off by default. Nibble respects reduced motion.
+- **Dress up** previews a look before saving it. Sound is optional and off by default. Nibble respects reduced motion.
+- **Settings → Dark mode** brings out the crescent moon and fireflies. Turn on **Sunset meadow** for twilight. Your theme stays the same when you reopen Nibble.
+- **Settings → Start with Windows** is on by default in the Windows installer. When you sign in, just the floating pet appears. Turn it off here or in Windows Startup Apps.
 - Closing the meadow keeps the pet running. Use Settings → Quit Nibble to exit.
 
 ## Before feeding a real file
 
-Try a disposable copy first. Drop 1–20 ordinary local files on the pet or meadow. The native confirmation defaults to Cancel. **Undo stops the pending move for 10 seconds.** Once moving begins, use the operating system’s Trash or Recycle Bin to recover a file. Recovery depends on the volume, OS settings and retention policy. Keep your usual backups.
+Try a disposable copy first. Drop 1–20 ordinary local files on the pet or meadow. Dropping starts a countdown immediately. **Choose Undo within 10 seconds** to keep the whole batch in place. Otherwise Nibble moves the files to your system Trash or Recycle Bin. Wait for a batch to finish or undo it before dropping more files. Once moving begins, use the operating system’s Trash or Recycle Bin to recover a file. Recovery depends on the volume, OS settings and retention policy. Keep your usual backups.
 
 Folders, symbolic links, special files and unsupported paths are rejected. Nibble checks each file again before the OS call, skips changes and reports partial failures. The OS takes a path, so the check and move cannot be atomic. Avoid network drives, removable media and folders that other programs are changing. There is no permanent-delete fallback.
 
@@ -42,9 +47,9 @@ The browser demo and development builds work offline after setup. Trusted Window
 
 | Command | What it checks or produces |
 | --- | --- |
-| `npm test` | State, profile recovery, file handling, asset access and update policy |
+| `npm test` | State, profile migration, file handling, Windows startup, asset access and update policy |
 | `npm run test:demo` | Builds the standalone page and runs Chromium interactions, touch, reduced motion and layout checks |
-| `npm run smoke` | Runs both Electron windows on headless Linux using an isolated profile and stubbed native dialog and Trash |
+| `npm run smoke` | Runs both Electron windows on headless Linux and checks dark mode, prompt-free drops and Undo with an isolated profile and simulated Trash |
 | `npm run package` | Unpacked desktop application for the current system |
 | `npm run dist:win` | Windows x64 per-user NSIS installer, unsigned by default |
 

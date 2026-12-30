@@ -73,6 +73,26 @@ async function checkDesktop(page) {
   await page.click('#sky');
   await page.click('#settings');
   assert.ok(await page.isChecked('#night'));
+  assert.equal(await page.isChecked('#dark'), false);
+  const sky = () => page.locator('#world').evaluate((canvas) => canvas.toDataURL());
+  const sunset = await sky();
+  await page.check('#dark');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).colorScheme), 'dark');
+  assert.notEqual(await sky(), sunset);
+  assert.ok(await page.isChecked('#night'));
+  await page.uncheck('#night');
+  const moonlight = await sky();
+  await page.reload();
+  await page.waitForSelector('body.dark');
+  await page.waitForFunction(() => document.querySelector('#world').height === 250);
+  assert.equal(await sky(), moonlight);
+  await page.click('#settings');
+  assert.ok(await page.isChecked('#dark'));
+  assert.equal(await page.isChecked('#night'), false);
+  assert.equal(await page.locator('#startup').count(), 0);
+  await page.uncheck('#dark');
+  assert.equal(await page.locator('body.dark').count(), 0);
+  assert.notEqual(await sky(), moonlight);
   await page.click('#slim');
   assert.equal(await page.textContent('#meals'), '3 meals');
   await page.click('#pets');
@@ -98,6 +118,10 @@ async function checkMobile(page) {
   await page.tap('#snack');
   assert.equal(await page.textContent('#meals'), '1 meal');
   assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
+  await page.tap('#settings');
+  await page.tap('#dark');
+  await page.tap('#close');
+  assert.equal(await page.locator('body.dark').count(), 1);
   for (const width of [320, 390, 430, 655, 656, 768, 1024]) {
     await page.setViewportSize({ width, height: 812 });
     const fits = await page.evaluate(
@@ -132,7 +156,7 @@ async function main() {
       }),
     );
     assert.deepEqual(errors, []);
-    console.log('Standalone demo passed desktop, touch, reduced motion and layout checks.');
+    console.log('Standalone demo passed dark mode, desktop, touch, reduced motion and layout checks.');
   } finally {
     await browser.close();
   }

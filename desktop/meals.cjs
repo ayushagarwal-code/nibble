@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const MAX_FILES = 20;
 
-// Reject ambiguous names in the native confirmation, URLs, UNC shares, Windows
+// Reject ambiguous names, URLs, UNC shares, Windows
 // device paths and alternate data streams. Mapped volumes can still look local.
 function ordinaryPath(file) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || file !== path.normalize(file)) return false;
@@ -30,9 +30,9 @@ function unchanged(before, after) {
   );
 }
 
-function createMeals({ trashItem, confirm, notify, delayMs = 10_000 }) {
+function createMeals({ trashItem, notify, delayMs = 10_000 }) {
   // Each object is also a token. A cancelled offer cannot resume after an
-  // asynchronous file check or native dialog, even if a new offer has begun.
+  // asynchronous file check, even if a new offer has begun.
   let active = null;
 
   async function commit(job) {
@@ -77,14 +77,6 @@ function createMeals({ trashItem, confirm, notify, delayMs = 10_000 }) {
         })),
       );
       if (active !== job) return;
-      const accepted = await confirm(job.files.map(({ file }) => path.basename(file)));
-      if (active !== job) return;
-      if (accepted !== true) {
-        active = null;
-        notify({ type: 'cancelled' });
-        return;
-      }
-
       const deadline = Date.now() + delayMs;
       job.timer = setTimeout(() => commit(job), delayMs);
       notify({ type: 'pending', count: job.files.length, deadline });
@@ -93,7 +85,7 @@ function createMeals({ trashItem, confirm, notify, delayMs = 10_000 }) {
       cancel();
       notify({
         type: 'error',
-        message: 'Could not confirm these files. Check for folders, links or missing files.',
+        message: 'Drop regular files only. Check for folders, links or missing files.',
       });
     }
   }

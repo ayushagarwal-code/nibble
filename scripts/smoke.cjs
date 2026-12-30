@@ -23,7 +23,7 @@ if (!process.versions.electron) {
         '--user-data-dir=' + profile,
         __filename,
       ],
-      { stdio: 'inherit', timeout: 20_000, killSignal: 'SIGKILL', env },
+      { stdio: 'inherit', timeout: 40_000, killSignal: 'SIGKILL', env },
     );
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
@@ -40,7 +40,7 @@ const profile = app.commandLine.getSwitchValue('user-data-dir');
 assert.ok(profile.startsWith(join(tmpdir(), 'nibble-smoke-')), 'Run this script using Node');
 const file = join(profile, 'résumé.txt');
 const errors = [];
-let confirmOptions;
+const moves = [];
 let verified = false;
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
@@ -50,12 +50,12 @@ app.on('before-quit', () => {
     app.exit(1);
   }
 });
-dialog.showMessageBox = async (_win, options) => {
-  confirmOptions = options;
-  return { response: 1 };
+dialog.showMessageBox = async () => {
+  errors.push('Unexpected dialog on file drop');
+  return { response: 0 };
 };
-shell.trashItem = async () => {
-  errors.push('Unexpected call to the native Trash');
+shell.trashItem = async (name) => {
+  moves.push(name);
 };
 app.on('web-contents-created', (_event, web) => {
   web.on('preload-error', (_event, _path, error) => errors.push(error.message));
@@ -68,8 +68,8 @@ const run = (win, code) => win.webContents.executeJavaScript(code);
 const find = (mode) =>
   BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('?mode=' + mode));
 
-async function until(check, description) {
-  for (let i = 0; i < 100; i++) {
+async function until(check, description, attempts = 100) {
+  for (let i = 0; i < attempts; i++) {
     if (await check()) return;
     await pause(30);
   }
@@ -123,16 +123,40 @@ async function smoke() {
   assert.equal(await run(home, 'nibble.checkUpdates()'), 'disabled');
   assert.equal(await run(pet, 'nibble.saveProfile(nibble.loadProfile().data)'), false);
   await run(home, 'document.querySelector("#settings").click()');
+  assert.equal(await run(home, 'document.querySelector("#startupRow").hidden'), true);
+  assert.equal(await run(pet, 'nibble.setStartup(true)'), null);
+  await run(home, 'document.querySelector("#dark").click()');
+  await until(() => run(pet, 'document.body.classList.contains("dark")'), 'dark floating pet');
+  assert.equal(await run(home, 'nibble.loadProfile().data.dark'), true);
   await dropOnBuddy(pet);
   await until(() => run(home, '!document.querySelector("#modal").open'), 'settings dismissal');
-  await until(() => run(pet, 'window.__smoke.includes("pending")'), 'native drop confirmation');
-  assert.equal(confirmOptions.defaultId, 0);
-  assert.ok(confirmOptions.detail.includes('résumé.txt'));
+  await until(() => run(pet, 'window.__smoke.includes("pending")'), 'immediate countdown');
+  assert.deepEqual(moves, []);
+  assert.deepEqual(errors, []);
+  assert.equal(await run(pet, 'Boolean(document.querySelector("[data-meal]"))'), false);
   assert.equal(await run(home, 'document.querySelector("#settings").disabled'), true);
   assert.equal(await run(pet, 'document.querySelector("#undo").checkVisibility()'), true);
   await run(pet, 'document.querySelector("#undo").click()');
   for (const win of [home, pet]) {
     await until(() => run(win, 'window.__smoke.includes("undone")'), 'undo');
+  }
+  assert.deepEqual(moves, []);
+  assert.equal(readFileSync(file, 'utf8'), 'untouched');
+
+  // After Undo, drop again in the meadow. Let the whole countdown elapse
+  // with no further interaction and observe the single simulated OS move.
+  const started = Date.now();
+  await dropOnBuddy(home);
+  await until(() => run(home, 'window.__smoke.at(-1) === "pending"'), 'second countdown');
+  assert.equal(await run(home, 'document.querySelector("#undo").checkVisibility()'), true);
+  await until(() => run(home, 'window.__smoke.includes("done")'), 'automatic move', 500);
+  assert.ok(Date.now() - started >= 9_990);
+  assert.deepEqual(moves, [file]);
+  for (const win of [home, pet]) {
+    await until(() => run(win, 'window.__smoke.includes("done")'), 'completion');
+    assert.deepEqual(await run(win, 'window.__smoke'), [
+      'pending', 'undone', 'pending', 'working', 'done',
+    ]);
   }
   assert.equal(readFileSync(file, 'utf8'), 'untouched');
   assert.deepEqual(errors, []);
@@ -141,7 +165,7 @@ async function smoke() {
 const timeout = setTimeout(() => {
   console.error('Smoke test timed out');
   app.exit(1);
-}, 15_000);
+}, 30_000);
 require('../desktop/main.cjs');
 app
   .whenReady()
@@ -149,7 +173,7 @@ app
   .then(() => {
     clearTimeout(timeout);
     verified = true;
-    console.log('Desktop smoke passed. Both windows shared state, confirmed a test drop and undid it.');
+    console.log('Desktop smoke passed. Dark mode, Undo and automatic move passed without a dialog.');
     app.quit();
   })
   .catch((error) => {

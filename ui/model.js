@@ -39,6 +39,7 @@ const NibbleState = (() => {
     return {
       herd,
       active: number(raw?.active) < herd.length ? number(raw?.active) : 0,
+      dark: raw?.dark === true,
       sunset: raw?.sunset === true,
       sound: raw?.sound === true,
       pin: raw?.pin !== false,

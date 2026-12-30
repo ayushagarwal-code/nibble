@@ -2,6 +2,12 @@
 
 Nibble uses an x64 Electron payload and a per-user NSIS installer. Keep the product name `Nibble`, package name `nibble-desktop`, application ID `io.github.ayushagarwal-code.nibble`, install scope and user data path stable. Review changes to any of them as migrations.
 
+## Starting with Windows
+
+The installer enables **Start with Windows** for the current user. At sign-in Nibble starts with just the floating pet. Click it or open Nibble from Start to see the meadow. This runs in your interactive desktop session with your regular permissions. No administrator access is required.
+
+You can switch this off under **Settings → Start with Windows** or in Windows **Settings → Apps → Startup**. An in-place upgrade keeps that choice. Uninstalling removes the sign-in command without deleting pet progress. Development runs never register a login item.
+
 ## Local builds
 
 Use a Windows x64 build machine with Node.js 24 and a clean checkout. Run `npm ci`, `npm test` and `npm run dist:win`. The default output is `release/Nibble-Setup-<version>-x64-unsigned.exe`. The build command never uploads artifacts. Linux cross-builds also need working NSIS and Wine tooling.
@@ -23,8 +29,10 @@ A test build requires a manual install of the first trusted release. A publisher
 ## Upgrade rehearsal and recovery
 
 1. Use a disposable Windows account. Install the previous version, customize all three pets, feed sample files, change the active pet and position, then quit. Copy the entire `%APPDATA%\Nibble` directory to an independent backup.
-2. Install the next version over the old version. Verify each name, color, accessory, meal count and time, plus settings, desktop placement and launch behavior. Verify that no test file moved. Exercise Cancel and Undo with disposable files.
+2. Install the next version over the old version. Verify each name, color, accessory, meal count and time, plus settings, desktop placement and launch behavior. Verify that no test file moved. Use Undo on one disposable file. Drop it again and verify it reaches the Recycle Bin after 10 seconds.
 3. Rehearse a signed update, decline both prompts separately, interrupt a download, then complete one upgrade. Confirm that a mismatched publisher is refused. Do this on a controlled release channel with a dedicated test build and repository.
 4. If startup reports a damaged profile, quit before investigating. Copy the data directory first. The app can fall back from `profile.json` to `profile.previous.json`. Both contain a format version. Keep both files when backing up. If both are unreadable or from a newer version, use the matching app version or restore a known-good copy while the app is closed.
+
+Nibble 0.1.1 migrates both version 1 profile snapshots to version 2 on save. Light mode is the default. Keep a copy of the old snapshots if you plan to downgrade, as 0.1.0 cannot read version 2.
 
 Each save writes a temporary file in the same directory, flushes it and renames it. The last valid snapshot is kept separately. Time is saved periodically, so a crash can lose recent seconds. No storage scheme guarantees zero loss. Profile backups do not contain files sent to the Recycle Bin.

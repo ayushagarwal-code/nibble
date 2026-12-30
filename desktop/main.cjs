@@ -7,22 +7,24 @@ const {
   dialog,
   ipcMain,
   Menu,
+  nativeTheme,
   protocol,
   screen,
   session,
   shell,
 } = require('electron');
 const { createMeals } = require('./meals.cjs');
+const { createStartup } = require('./startup.cjs');
 const { createProfile } = require('./profile.cjs');
 const { createUpdates, trustedFeed } = require('./updates.cjs');
 const { nibblePublisher } = require('../package.json');
 const { serveUI } = require('./ui.cjs');
 
+const startup = createStartup(app);
 const HOME = 'nibble://app/index.html?mode=home';
 const PET = 'nibble://app/index.html?mode=pet';
-const TRASH = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
 
-let home, pet, dropWindow;
+let home, pet;
 let corner = 'bottom-right';
 let quitting = false;
 let waitingForMove = false;
@@ -30,20 +32,6 @@ let mealState = 'idle';
 
 const meals = createMeals({
   trashItem: (file) => shell.trashItem(file),
-  async confirm(names) {
-    const count = names.length === 1 ? '1 file' : names.length + ' files';
-    const { response } = await dialog.showMessageBox(dropWindow, {
-      type: 'question',
-      title: 'Nibble',
-      message: `Move ${count} to the ${TRASH}?`,
-      detail: names.join('\n') + '\n\nYou’ll have 10 seconds to undo before the move starts.',
-      buttons: ['Cancel', 'Move to ' + TRASH],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-    });
-    return response === 1;
-  },
   notify(state) {
     mealState = state.type;
     for (const win of [home, pet]) {
@@ -104,6 +92,10 @@ function connectProfile() {
   const profile = createProfile(app.getPath('userData'));
   let saved = false;
   let check;
+  function syncTheme(data) {
+    const theme = data?.dark ? 'dark' : 'light';
+    if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
+  }
   function trusted(event, win, url) {
     const frame = event.senderFrame;
     return Boolean(
@@ -114,7 +106,9 @@ function connectProfile() {
   ipcMain.on('profile:load', (event) => {
     try {
       if (trusted(event, home, HOME) || trusted(event, pet, PET)) {
-        event.returnValue = { ok: true, data: profile.load(), production };
+        const data = profile.load();
+        if (event.sender === home.webContents) syncTheme(data);
+        event.returnValue = { ok: true, data, production };
         return;
       }
     } catch {
@@ -126,10 +120,17 @@ function connectProfile() {
     if (!trusted(event, home, HOME)) return false;
     try {
       saved = profile.save(data);
+      syncTheme(data);
     } catch {
       saved = false;
     }
     return saved;
+  });
+  ipcMain.handle('startup:read', (event) => {
+    return trusted(event, home, HOME) ? startup.read() : null;
+  });
+  ipcMain.handle('startup:set', (event, enabled) => {
+    return trusted(event, home, HOME) ? startup.set(enabled) : null;
   });
   ipcMain.handle('updates:check', async (event) => {
     if (!production || !trusted(event, home, HOME)) return 'disabled';
@@ -162,11 +163,7 @@ function connectProfile() {
 
 function connectUI() {
   connectProfile();
-  connect('meal:offer', (win, paths) => {
-    if (meals.busy()) return;
-    dropWindow = win;
-    void meals.offer(paths);
-  });
+  connect('meal:offer', (_win, paths) => void meals.offer(paths));
   connect('meal:undo', meals.undo);
   connect('home:show', showHome);
   connect('home:hide', () => home.hide());
@@ -261,7 +258,7 @@ async function launch() {
   screen.on('display-removed', positionPet);
   screen.on('display-metrics-changed', positionPet);
   await Promise.all([home.loadURL(HOME), pet.loadURL(PET)]);
-  home.show();
+  if (!startup.isLogin(process.argv)) home.show();
   positionPet();
 }
 
@@ -285,7 +282,9 @@ if (!app.requestSingleInstanceLock()) {
       privileges: { standard: true, secure: true, supportFetchAPI: true },
     },
   ]);
-  app.on('second-instance', showHome);
+  app.on('second-instance', (_event, args) => {
+    if (!startup.isLogin(args)) showHome();
+  });
   app.on('activate', showHome);
   app.on('before-quit', (event) => {
     if (mealState === 'working') {

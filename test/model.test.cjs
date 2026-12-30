@@ -3,6 +3,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const model = require('../ui/model.js');
 
+test('light is the default and only a boolean true enables dark mode', () => {
+  assert.equal(model.read(null, []).dark, false);
+  const original = model.read({ sunset: true, herd: [{ name: 'Sage', files: 12 }] }, []);
+  assert.equal(original.dark, false);
+  for (const dark of [null, undefined, false, 'true', 1, {}]) {
+    assert.deepEqual(model.read({ ...original, dark }, []), original);
+  }
+  const night = { ...original, dark: true };
+  assert.deepEqual(model.read(night, []), night);
+  assert.deepEqual(model.read({ ...night, dark: false }, []), original);
+});
+
 test('coerces corrupt preferences to safe values without changing other pets', () => {
   const data = {
     active: 9,

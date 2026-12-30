@@ -15,9 +15,13 @@ function setup(t) {
   const state = model.read(null, []);
   state.herd[0].name = 'パン 🥐';
   state.herd[0].coat = 'Lilac';
+  state.herd[0].wear = 'Bow';
+  model.feed(state.herd[0], 14);
   state.herd[2].seconds = Number.MAX_SAFE_INTEGER;
   state.active = 2;
   state.pin = false;
+  state.sunset = true;
+  state.corner = 'top-left';
   state.checkOnLaunch = true;
   return {
     state,
@@ -28,13 +32,96 @@ function setup(t) {
   };
 }
 
+function legacyRecord({ herd, dark, ...settings }) {
+  return {
+    version: 1,
+    data: { ...settings, herd: herd.map(({ species, story, ...pet }) => pet) },
+  };
+}
+
+function lockFile(t, file) {
+  const rename = fs.renameSync;
+  return t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === file) throw Object.assign(new Error('File locked'), { code: 'EBUSY' });
+    return rename(from, to);
+  });
+}
+
 test('a new installation reads all progress and settings from the same user directory', (t) => {
-  const { state, dir, profile, primary } = setup(t);
+  const { state, dir, profile, primary, backup } = setup(t);
   assert.equal(profile.load(), null);
+  state.dark = true;
   assert.equal(profile.save(state), true);
   assert.deepEqual(createProfile(dir).load(), state);
-  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 1);
+  for (const file of [primary, backup]) {
+    const record = JSON.parse(fs.readFileSync(file));
+    assert.equal(record.version, 2);
+    assert.equal(record.data.dark, true);
+  }
   assert.deepEqual(fs.readdirSync(dir).sort(), ['profile.json', 'profile.previous.json']);
+});
+
+test('saving unchanged v1 progress upgrades both distinct snapshots in light mode', (t) => {
+  const { state, dir, profile, primary, backup } = setup(t);
+  const older = structuredClone(state);
+  older.herd[0].files = 5;
+  older.sound = true;
+  fs.mkdirSync(dir);
+  fs.writeFileSync(primary, JSON.stringify(legacyRecord(state)));
+  fs.writeFileSync(backup, JSON.stringify(legacyRecord(older)));
+  const loaded = profile.load();
+  assert.deepEqual(loaded, state);
+  assert.equal(loaded.dark, false);
+  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 1);
+  profile.save(loaded);
+  for (const [file, snapshot] of [
+    [primary, state],
+    [backup, older],
+  ]) {
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)), {
+      version: 2,
+      data: { ...legacyRecord(snapshot).data, dark: false },
+    });
+  }
+  fs.writeFileSync(primary, '{');
+  assert.deepEqual(createProfile(dir).load(), older);
+});
+
+test('enabling dark mode while recovering a v1 backup retains the previous light profile', (t) => {
+  const { state, dir, profile, primary, backup } = setup(t);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(primary, '{');
+  fs.writeFileSync(backup, JSON.stringify(legacyRecord(state)));
+  assert.deepEqual(profile.load(), state);
+  const dark = { ...state, dark: true };
+  profile.save(dark);
+  assert.deepEqual(createProfile(dir).load(), dark);
+  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 2);
+  fs.rmSync(primary);
+  assert.deepEqual(profile.load(), state);
+});
+
+test('v1 must lack dark, v2 must include a boolean and both require complete settings', (t) => {
+  const { state, dir, profile, primary } = setup(t);
+  fs.mkdirSync(dir);
+  const { data } = legacyRecord(state);
+  const { active, ...incomplete } = data;
+  for (const record of [
+    { version: 1, data: { ...data, dark: false } },
+    { version: 1, data: { ...data, dark: true } },
+    { version: 1, data: incomplete },
+    { version: 1, data: { ...data, path: primary } },
+    { version: 1, data, unknown: true },
+    { version: 2, data },
+    { version: 2, data: { ...data, dark: 'true' } },
+    { version: 2, data: { ...incomplete, dark: true } },
+  ]) {
+    const raw = JSON.stringify(record);
+    fs.writeFileSync(primary, raw);
+    assert.throws(profile.load, { code: 'EPROFILE_CORRUPT' });
+    assert.throws(() => profile.save(state), { code: 'EPROFILE_CORRUPT' });
+    assert.equal(fs.readFileSync(primary, 'utf8'), raw);
+  }
 });
 
 test('a corrupt primary falls back to the last distinct snapshot and can be repaired', (t) => {
@@ -71,10 +158,10 @@ test('a downgrade refuses to replace a newer version in either location', (t) =>
   profile.save(state);
   for (const file of [primary, backup]) {
     const original = fs.readFileSync(file);
-    fs.writeFileSync(file, '{"version":2}');
+    fs.writeFileSync(file, '{"version":3}');
     assert.throws(profile.load, { code: 'EPROFILE_NEWER' });
     assert.throws(() => profile.save(state), { code: 'EPROFILE_NEWER' });
-    assert.equal(fs.readFileSync(file, 'utf8'), '{"version":2}');
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"version":3}');
     fs.writeFileSync(file, original);
   }
 });
@@ -82,20 +169,43 @@ test('a downgrade refuses to replace a newer version in either location', (t) =>
 test('invalid state, extra fields and path arguments cannot replace a profile', (t) => {
   const { state, profile, primary } = setup(t);
   profile.save(state);
-  for (const value of [null, '', primary, { ...state, path: primary }, { ...state, active: 3 }]) {
+  for (const value of [
+    null,
+    '',
+    primary,
+    { ...state, path: primary },
+    { ...state, active: 3 },
+    { ...state, dark: 1 },
+  ]) {
     assert.throws(() => profile.save(value), { code: 'EPROFILE_INVALID' });
   }
   assert.deepEqual(profile.load(), state);
 });
 
+test('an interrupted v1 migration keeps both snapshots readable and retries on save', (t) => {
+  const { state, dir, profile, primary, backup } = setup(t);
+  fs.mkdirSync(dir);
+  const legacy = JSON.stringify(legacyRecord(state));
+  const older = { ...state, sound: true };
+  fs.writeFileSync(primary, legacy);
+  fs.writeFileSync(backup, JSON.stringify(legacyRecord(older)));
+  const locked = lockFile(t, primary);
+  assert.throws(() => profile.save(state), { code: 'EBUSY' });
+  assert.equal(fs.readFileSync(primary, 'utf8'), legacy);
+  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 2);
+  assert.deepEqual(profile.load(), state);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['profile.json', 'profile.previous.json']);
+  locked.mock.restore();
+  profile.save(state);
+  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 2);
+  fs.rmSync(primary);
+  assert.deepEqual(profile.load(), older);
+});
+
 test('a failed atomic replacement leaves the existing primary and no temporary files', (t) => {
   const { state, dir, profile, primary } = setup(t);
   profile.save(state);
-  const rename = fs.renameSync;
-  t.mock.method(fs, 'renameSync', (from, to) => {
-    if (to === primary) throw Object.assign(new Error('File locked'), { code: 'EBUSY' });
-    return rename(from, to);
-  });
+  lockFile(t, primary);
   assert.throws(() => profile.save({ ...state, sound: true }), { code: 'EBUSY' });
   assert.deepEqual(profile.load(), state);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['profile.json', 'profile.previous.json']);

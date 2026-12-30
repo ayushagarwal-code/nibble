@@ -51,6 +51,7 @@ module.exports = {
       'Nibble-Setup-${version}-${arch}' + (production ? '' : test ? '-test' : '-unsigned') + '.${ext}',
   },
   nsis: {
+    include: 'build/installer.nsh',
     oneClick: true,
     perMachine: false,
     deleteAppDataOnUninstall: false,

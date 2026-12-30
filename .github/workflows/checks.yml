@@ -45,45 +45,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
           npm.cmd run dist:win
           if ($LASTEXITCODE -ne 0) { throw 'Current build failed' }
-      - name: Upgrade and verify profile preservation
+      - name: Verify Windows upgrade, sign-in, manual launch and uninstall
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $installers = @('0.0.1', $version)
-          $data = Join-Path $env:APPDATA 'Nibble'
-          if (Test-Path $data) { throw 'This test needs a clean runner' }
-          $exe = Join-Path $env:LOCALAPPDATA 'Programs/nibble-desktop/Nibble.exe'
-          foreach ($step in 1,2) {
-            $target = $installers[$step-1]
-            $setup = Get-Item "release/Nibble-Setup-$target-x64-unsigned.exe"
-            $installer = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
-            if ($installer.ExitCode -ne 0) { throw 'Installation failed' }
-            if (-not (Test-Path $exe)) {
-              $installed = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Filter Nibble.exe -Recurse
-              if (@($installed).Count -ne 1) { throw 'Missing or ambiguous Nibble executable' }
-              $exe = $installed.FullName
-            }
-            $actual = (Get-Item $exe).VersionInfo.ProductVersion
-            if (([version]$actual).ToString(3) -ne $target) { throw "Unexpected installed version $actual" }
-            $profile = Join-Path $data 'profile.json'
-            if ($step -eq 2 -and (Get-FileHash $profile).Hash -ne $saved) {
-              throw 'Reinstall changed the saved profile'
-            }
-            $app = Start-Process -FilePath $exe -PassThru
-            try {
-              for ($i=0; $i -lt 40 -and -not (Test-Path $profile); $i++) { Start-Sleep -Milliseconds 500 }
-              Start-Sleep -Seconds 2
-              if ($app.HasExited) { throw 'App quit unexpectedly' }
-              $state = Get-Content -Raw $profile | ConvertFrom-Json
-              if ($state.version -ne 1 -or $state.data.herd.Count -ne 3) { throw 'Invalid profile' }
-              if ($step -eq 2 -and $state.data.herd[0].name -ne 'Pip') { throw 'Progress missing' }
-            } finally {
-              if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
-            }
-            if ($step -eq 1) {
-              $state.data.herd[0].name = 'Pip'
-              $state | ConvertTo-Json -Depth 8 | Set-Content $profile -Encoding utf8NoBOM
-              $saved = (Get-FileHash $profile).Hash
-            }
-          }
+        run: ./scripts/test-windows-install.ps1

@@ -8,7 +8,7 @@ window.addEventListener(
   'dragover',
   (event) => {
     event.preventDefault();
-    // The file manager must leave the originals in place during confirmation.
+    // The file manager must leave the originals in place until the Undo countdown ends.
     if (event.dataTransfer?.types.includes('Files')) {
       event.dataTransfer.dropEffect = event.target.closest?.('[data-meal]') ? 'copy' : 'none';
     }
@@ -33,6 +33,8 @@ window.addEventListener(
 contextBridge.exposeInMainWorld('nibble', {
   loadProfile: () => ipcRenderer.sendSync('profile:load'),
   saveProfile: (data) => ipcRenderer.invoke('profile:save', data),
+  getStartup: () => ipcRenderer.invoke('startup:read'),
+  setStartup: (enabled) => ipcRenderer.invoke('startup:set', enabled),
   checkUpdates: () => ipcRenderer.invoke('updates:check'),
   onMeal(callback) {
     const listener = (_event, state) => callback(state);

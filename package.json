@@ -1,8 +1,8 @@
 {
   "name": "nibble-desktop",
   "productName": "Nibble",
-  "version": "0.1.0",
-  "description": "A tiny desktop companion that takes unwanted files to the system Trash.",
+  "version": "0.1.1",
+  "description": "Three hungry pixel pets for your desktop. Feed them unwanted files and watch them grow.",
   "author": "Nibble contributors",
   "license": "MIT",
   "main": "desktop/main.cjs",

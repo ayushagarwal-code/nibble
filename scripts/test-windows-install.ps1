@@ -1,0 +1,142 @@
+# Exercise the two unsigned NSIS builds on a clean, disposable Windows runner.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $IsWindows) { throw 'Run the installer checks on Windows.' }
+
+$root = Split-Path $PSScriptRoot
+$package = Get-Content -Raw (Join-Path $root 'package.json') | ConvertFrom-Json
+$profileDir = Join-Path $env:APPDATA 'Nibble'
+$profilePath = Join-Path $profileDir 'profile.json'
+$backup = Join-Path $profileDir 'profile.previous.json'
+$programs = Join-Path $env:LOCALAPPDATA 'Programs'
+$installDirs = @((Join-Path $programs $package.name), (Join-Path $programs $package.productName))
+
+function Get-NibbleLoginCommand {
+    [Microsoft.Win32.Registry]::GetValue(
+        'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run', 'Nibble', $null)
+}
+
+if ((Test-Path $profileDir) -or (Test-Path $installDirs) -contains $true -or
+    $null -ne (Get-NibbleLoginCommand)) {
+    throw 'This check needs a clean Windows user without a Nibble installation or profile.'
+}
+
+# Both Electron windows have the same title. Inspect visible top-level windows
+# of this process in logical pixels so the test also works on scaled desktops.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class NibbleWindows {
+    private delegate bool Visit(IntPtr hwnd, IntPtr arg);
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit callback, IntPtr arg);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int id);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    public bool Pet, Meadow;
+    public NibbleWindows(int processId) {
+        EnumWindows((hwnd, arg) => {
+            GetWindowThreadProcessId(hwnd, out int owner);
+            if (owner != processId || !IsWindowVisible(hwnd) || !GetClientRect(hwnd, out Rect r))
+                return true;
+            double scale = GetDpiForWindow(hwnd) / 96.0;
+            if (scale <= 0) return true;
+            double width = r.Right / scale, height = r.Bottom / scale;
+            if (Math.Abs(width - 204) <= 4 && Math.Abs(height - 214) <= 4) Pet = true;
+            if (width >= 400 && height >= 500) Meadow = true;
+            return true;
+        }, IntPtr.Zero);
+    }
+}
+'@
+
+function Wait-NibbleWindow([Diagnostics.Process]$App, [switch]$Startup) {
+    # Wait for a stable view, not just the first window that happens to load.
+    $samples = 0
+    for ($i = 0; $i -lt 200; $i++) {
+        if ($App.HasExited) { throw 'Nibble quit unexpectedly.' }
+        $visible = [NibbleWindows]::new($App.Id)
+        if ($Startup -and $visible.Meadow) { throw 'Sign-in opened the meadow.' }
+        $ready = if ($Startup) { $visible.Pet } else { $visible.Meadow }
+        if ($ready -and (Test-Path $profilePath)) { $samples++ } else { $samples = 0 }
+        if ($samples -ge 10) { return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Timed out waiting for Nibble windows (startup=$Startup)."
+}
+
+function Invoke-NibbleSetup([string]$Path) {
+    $process = Start-Process -FilePath $Path -ArgumentList '/S' -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "Setup failed: $Path ($($process.ExitCode))" }
+}
+
+foreach ($target in '0.0.1', $package.version) {
+    $upgrade = $target -eq $package.version
+    $setup = Join-Path $root "release/Nibble-Setup-$target-x64-unsigned.exe"
+    Invoke-NibbleSetup $setup
+    $installed = @($installDirs | ForEach-Object { Join-Path $_ 'Nibble.exe' } | Where-Object { Test-Path $_ })
+    if ($installed.Count -ne 1) { throw 'Missing or ambiguous Nibble executable.' }
+    $exe = $installed[0]
+    $actual = (Get-Item $exe).VersionInfo.ProductVersion
+    if (([version]$actual).ToString(3) -ne $target) { throw "Unexpected installed version $actual" }
+    $command = Get-NibbleLoginCommand
+    if ($command -cne ('"{0}" --startup' -f $exe)) { throw "Incorrect sign-in command: $command" }
+
+    if ($upgrade) {
+        if ((Get-FileHash $profilePath).Hash -ne $saved) { throw 'Upgrade changed user data before launch.' }
+        $app = Start-Process -FilePath $exe -ArgumentList '--startup' -PassThru
+    } else {
+        $app = Start-Process -FilePath $exe -PassThru
+    }
+    try {
+        Wait-NibbleWindow $app -Startup:$upgrade
+        $state = Get-Content -Raw $profilePath | ConvertFrom-Json
+        if ($state.version -ne 2 -or $state.data.herd.Count -ne 3 -or
+            $state.data.dark -isnot [bool] -or $state.data.dark) { throw 'Expected a light v2 profile.' }
+        if ($upgrade) {
+            if ($state.data.herd[0].name -ne 'Pip' -or $state.data.herd[0].files -ne 17) {
+                throw 'Upgrade lost the saved pet or its progress.'
+            }
+            # The installed app must reopen the meadow in the running instance.
+            $second = Start-Process -FilePath $exe -PassThru
+            try {
+                Wait-NibbleWindow $app
+                if (-not $second.WaitForExit(10000)) { throw 'A second instance stayed open.' }
+            } finally {
+                if (-not $second.HasExited) { $second.Kill($true) }
+            }
+        }
+    } finally {
+        if (-not $app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+    }
+    if (-not $upgrade) {
+        # The baseline build uses the same sources. Recreate the actual v1
+        # layout before checking that the installer leaves the profile alone.
+        $state.version = 1
+        $state.data.PSObject.Properties.Remove('dark')
+        $state.data.herd[0].name = 'Pip'
+        $state.data.herd[0].files = 17
+        $state | ConvertTo-Json -Depth 8 | Set-Content $profilePath -Encoding utf8NoBOM
+        $saved = (Get-FileHash $profilePath).Hash
+    }
+}
+
+if ((Get-NibbleLoginCommand) -cne $command) { throw 'Launching Nibble changed the sign-in command.' }
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    $electron = Join-Path $root 'node_modules/.bin/electron.cmd'
+    & $electron (Join-Path $PSScriptRoot 'check-windows-startup.cjs') $exe
+    if ($LASTEXITCODE -ne 0) { throw 'Windows startup switch check failed.' }
+}
+
+$primaryHash = (Get-FileHash $profilePath).Hash
+$backupHash = (Get-FileHash $backup).Hash
+Invoke-NibbleSetup (Join-Path (Split-Path $exe) 'Uninstall Nibble.exe')
+if ((Test-Path $exe) -or $null -ne (Get-NibbleLoginCommand)) {
+    throw 'Uninstall left the executable or sign-in command behind.'
+}
+if ((Get-FileHash $profilePath).Hash -ne $primaryHash -or (Get-FileHash $backup).Hash -ne $backupHash) {
+    throw 'Uninstall changed the saved profile or backup.'
+}
+Write-Host 'Passed Windows upgrade, v1 migration, sign-in, manual launch and uninstall checks.'

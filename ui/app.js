@@ -106,14 +106,14 @@
       state.sound ? 'sound' : 'silent',
       'Turn ' + (state.sound ? 'off' : 'on') + ' sounds',
     );
-    iconButton(
-      $('#sky'),
-      state.sunset ? 'sun' : 'moon',
-      state.sunset ? 'Switch to daylight' : 'Switch to sunset',
-    );
+    const nextSky = state.sunset ? (state.dark ? 'moonlight' : 'daylight') : 'sunset';
+    iconButton($('#sky'), state.sunset === state.dark ? 'moon' : 'sun', 'Switch to ' + nextSky);
   }
   function paintWorld() {
-    if (!floating) Meadow.paint($('#world'), state.sunset);
+    if (!floating) Meadow.paint($('#world'), state.sunset, state.dark);
+  }
+  function applyTheme() {
+    document.body.classList.toggle('dark', state.dark);
   }
   function render() {
     paintPet();
@@ -317,13 +317,17 @@
     clearInterval(mealTimer);
     pending = ['pending', 'working'].includes(event.type);
     hover(false);
+    scene.toggleAttribute('data-meal', !pending);
     lockControls(pending);
     switch (event.type) {
       case 'pending': {
         mealOwner = state.active;
+        const label = floating
+          ? event.count + ' → ' + trash + ' · '
+          : event.count + ' to ' + trash + ' in ';
         const show = () => {
           const seconds = Math.max(0, Math.ceil((event.deadline - Date.now()) / 1000));
-          notice((floating ? trash : event.count + ' to ' + trash) + ' in ' + seconds + 's', 0, true);
+          notice(label + seconds + 's', 0, true);
         };
         show();
         if (!document.hidden) $('#undo').focus({ preventScroll: true });
@@ -339,7 +343,6 @@
           event.count + ' moved to ' + trash + (event.failed ? ' · ' + event.failed + ' skipped' : ''),
         );
         break;
-      case 'cancelled':
       case 'undone':
         notice('Nothing moved.');
         break;
@@ -352,7 +355,7 @@
     // Browser mode only counts items. Never read any dropped file's contents.
     window.addEventListener('dragover', (e) => {
       e.preventDefault();
-      const allowed = scene.contains(e.target) && e.dataTransfer.types.includes('Files');
+      const allowed = !pending && scene.contains(e.target) && e.dataTransfer.types.includes('Files');
       e.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
       hover(allowed);
       clearTimeout(dragTimer);
@@ -562,14 +565,34 @@
       );
     });
   }
+  async function startupSetting() {
+    const row = $('#startupRow');
+    const control = $('#startup');
+    const error = $('#startupError');
+    const current = await api.getStartup().catch(() => null);
+    if (current === null || !row.isConnected) return;
+    row.hidden = false;
+    control.checked = current;
+    control.onchange = async () => {
+      const requested = control.checked;
+      control.disabled = true;
+      const actual = await api.setStartup(requested).catch(() => null);
+      control.checked = actual ?? !requested;
+      control.disabled = false;
+      error.hidden = requested === actual;
+    };
+  }
   function settings() {
     dialog(
       'Settings',
-      '<label class="pair">Sound effects<input id="audio" type="checkbox"></label>' +
+      '<label class="pair">Dark mode<input id="dark" type="checkbox"></label>' +
+        '<label class="pair">Sound effects<input id="audio" type="checkbox"></label>' +
         '<label class="pair">Sunset meadow<input id="night" type="checkbox"></label>' +
         '<button class="btn" id="slim">Reset belly size</button><small>Your pet keeps all its growth and meals.</small>' +
         (api
-          ? '<label class="pair">Always on top<input type="checkbox" id="pin"></label><label for="corner">Desktop corner</label><select id="corner"></select><button class="btn" id="quit">Quit Nibble</button>'
+          ? '<label class="pair" id="startupRow" hidden>Start with Windows<input type="checkbox" id="startup"></label>' +
+            '<small id="startupError" role="status" hidden>Couldn’t change startup. Check Startup Apps in Windows Settings.</small>' +
+            '<label class="pair">Always on top<input type="checkbox" id="pin"></label><label for="corner">Desktop corner</label><select id="corner"></select><button class="btn" id="quit">Quit Nibble</button>'
           : '<small>Desktop pinning and the real ' +
             trash +
             ' are available in the desktop app.</small>'),
@@ -584,6 +607,10 @@
         after(node.checked);
       };
     }
+    toggle('#dark', 'dark', () => {
+      applyTheme();
+      paintWorld();
+    });
     toggle('#audio', 'sound', () => pop());
     toggle('#night', 'sunset', paintWorld);
     $('#slim').disabled = !pet().belly;
@@ -595,6 +622,7 @@
       motion(['none', 'rotate(7deg)', 'rotate(-7deg)', 'rotate(5deg)', 'none'], 540);
     };
     if (api) {
+      void startupSetting();
       toggle('#pin', 'pin', api.pin);
       for (const value of model.corners) {
         $('#corner').add(new Option(value[0].toUpperCase() + value.slice(1).replace('-', ' '), value));
@@ -639,9 +667,9 @@
       'How it works',
       '<p><b>Try a meal.</b> Drag a sample file to your pet or tap it. Give snacks to help your pet grow. Tap the growth badge to check progress.</p>' +
         (api
-          ? '<p><b>Real files.</b> Drop up to 20 local files in the meadow or on the floating pet. Review the names and confirm. Undo stops the move for 10 seconds. Afterward, look in your system ' +
+          ? '<p><b>Real files.</b> Drop up to 20 local files in the meadow or on the floating pet. You have 10 seconds to choose <b>Undo</b> before the files move to the ' +
             trash +
-            ' to restore files.</p>' +
+            '.</p>' +
             '<p><b>On your desktop.</b> Close this window to float your pet. Click the pet to come back. Right-click for more options.</p>'
           : '<p><b>Browser demo.</b> Dragging a real file here counts a practice meal. Its contents are never opened or uploaded. Only the desktop app can move files to the ' +
             trash +
@@ -692,7 +720,7 @@
     if (api) {
       $('#safety').textContent = readOnly
         ? 'Profile unavailable · Changes won’t be saved'
-        : 'Real files go to ' + trash + ' after confirmation';
+        : 'Files move to the ' + trash + ' in 10 seconds';
       if (!readOnly && !storageError) {
         save().then((ok) => {
           if (ok && production && state.checkOnLaunch) {
@@ -715,12 +743,13 @@
       });
       window.addEventListener('storage', (e) => {
         if (e.key !== key) return;
-        const oldPet = state.active;
-        const oldSky = state.sunset;
+        const old = state;
         state = load();
-        if (oldPet !== state.active && modal.open) modal.close();
+        if (modal.open && old.active !== state.active) modal.close();
+        if (modal.open && $('#dark')) $('#dark').checked = state.dark;
         render();
-        if (oldSky !== state.sunset) paintWorld();
+        applyTheme();
+        if (old.sunset !== state.sunset || old.dark !== state.dark) paintWorld();
       });
     }
     setInterval(() => {
@@ -735,11 +764,13 @@
     i.innerHTML = Icons.icon(i.dataset.icon);
   });
   document.body.classList.toggle('pet-mode', floating);
+  applyTheme();
   if (floating) {
     if (channel)
       channel.onmessage = (e) => {
         if (e.data.state) {
           state = stateFor(e.data.state);
+          applyTheme();
           paintPet();
         }
         if (e.data.food) react(e.data.food, e.data.level);

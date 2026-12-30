@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual: equal } = require('node:util');
 const model = require('../ui/model.js');
 
-const VERSION = 1;
+const VERSION = 2;
 const coats = ['Ginger', 'Snow', 'Cocoa', 'Storm', 'Honey', 'Lilac'];
 
 function fail(code) {
@@ -32,10 +32,16 @@ function read(file) {
   } catch {
     return null;
   }
-  if (record?.version > VERSION) fail('EPROFILE_NEWER');
-  if (record?.version !== VERSION) return null;
+  const version = record?.version;
+  if (version > VERSION) fail('EPROFILE_NEWER');
+  if (version !== 1 && version !== VERSION) return null;
   const state = model.read(record.data, coats);
-  return equal(record.data, persistent(state)) ? state : null;
+  // Only the dark preference was absent in v1. Validate the exact old shape
+  // before using the model's light default, so damaged data is never repaired
+  // by silently replacing progress or settings with defaults.
+  const data = persistent(state);
+  if (version === 1) delete data.dark;
+  return equal(record, { version, data }) ? { version, state } : null;
 }
 
 // The temporary file and destination must be on the same volume. On error
@@ -71,16 +77,19 @@ function createProfile(dir) {
 
   function load() {
     const { current, previous } = snapshots();
-    return current || previous || null;
+    return current?.state || previous?.state || null;
   }
 
   function save(data) {
     if (!equal(data, model.read(data, coats))) fail('EPROFILE_INVALID');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const { current, previous } = snapshots();
-    const changed = !equal(current, data);
-    if (!previous || (current && changed)) write(backup, current || data);
-    if (changed) write(primary, data);
+    const changed = !equal(current?.state, data);
+    // Upgrade each old snapshot on save. A format change by itself must not
+    // rotate away the last distinct backup.
+    if (!previous || (current && changed)) write(backup, current?.state || data);
+    else if (previous.version !== VERSION) write(backup, previous.state);
+    if (changed || current?.version !== VERSION) write(primary, data);
     return true;
   }
 
