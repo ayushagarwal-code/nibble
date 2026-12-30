@@ -30,6 +30,23 @@ window.addEventListener(
   true,
 );
 
+// The main process generates a fresh capability for each awaiting meal. Keep
+// it inside the isolated preload, never in the page or persisted profile.
+let confirmationId;
+ipcRenderer.on('meal:state', (_event, state) => {
+  confirmationId = state.type === 'confirm' ? state.confirmationId : undefined;
+});
+window.addEventListener('click', (event) => {
+  if (event.isTrusted && confirmationId && event.target.closest?.('#confirmMeal:not([hidden])')) {
+    ipcRenderer.send('meal:confirm', confirmationId);
+  }
+}, true);
+window.addEventListener('change', (event) => {
+  if (event.isTrusted && event.target.id === 'confirmFileMoves') {
+    ipcRenderer.send('profile:meal-confirmation', event.target.checked);
+  }
+}, true);
+
 contextBridge.exposeInMainWorld('nibble', {
   loadProfile: () => ipcRenderer.sendSync('profile:load'),
   saveProfile: (data) => ipcRenderer.invoke('profile:save', data),
@@ -37,11 +54,14 @@ contextBridge.exposeInMainWorld('nibble', {
   setStartup: (enabled) => ipcRenderer.invoke('startup:set', enabled),
   checkUpdates: () => ipcRenderer.invoke('updates:check'),
   onMeal(callback) {
-    const listener = (_event, state) => callback(state);
+    const listener = (_event, { confirmationId: _private, ...state }) => callback(state);
     ipcRenderer.on('meal:state', listener);
     return () => {
       ipcRenderer.removeListener('meal:state', listener);
     };
+  },
+  onConfirmationSetting(callback) {
+    ipcRenderer.on('profile:meal-confirmation-result', (_event, state) => callback(state));
   },
   undo: () => ipcRenderer.send('meal:undo'),
   showHome: () => ipcRenderer.send('home:show'),

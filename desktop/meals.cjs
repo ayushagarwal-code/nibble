@@ -1,7 +1,8 @@
 'use strict';
 
-const { lstat, realpath } = require('node:fs/promises');
+const { inspectLocalFile } = require('./path-safety.cjs');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 
 const MAX_FILES = 20;
 
@@ -14,9 +15,7 @@ function ordinaryPath(file) {
 }
 
 async function inspect(file) {
-  const stat = await lstat(file, { bigint: true });
-  if (!stat.isFile() || !ordinaryPath(await realpath(file))) throw new Error('Unsupported file');
-  return stat;
+  return inspectLocalFile(file, ordinaryPath);
 }
 
 function unchanged(before, after) {
@@ -30,7 +29,7 @@ function unchanged(before, after) {
   );
 }
 
-function createMeals({ trashItem, notify, delayMs = 10_000 }) {
+function createMeals({ trashItem, notify, requireConfirmation = () => false, delayMs = 10_000 }) {
   // Each object is also a token. A cancelled offer cannot resume after an
   // asynchronous file check, even if a new offer has begun.
   let active = null;
@@ -77,9 +76,18 @@ function createMeals({ trashItem, notify, delayMs = 10_000 }) {
         })),
       );
       if (active !== job) return;
-      const deadline = Date.now() + delayMs;
-      job.timer = setTimeout(() => commit(job), delayMs);
-      notify({ type: 'pending', count: job.files.length, deadline });
+      try {
+        const policy = requireConfirmation();
+        if (typeof policy !== 'boolean') throw new Error('Unreadable file safety setting');
+        if (policy) {
+          job.awaiting = true;
+          job.confirmationId = randomUUID();
+          notify({ type: 'confirm', count: job.files.length, confirmationId: job.confirmationId });
+        } else begin(job);
+      } catch {
+        cancel();
+        notify({ type: 'error', message: 'File safety setting unavailable. Nothing moved.' });
+      }
     } catch {
       if (active !== job) return;
       cancel();
@@ -90,6 +98,19 @@ function createMeals({ trashItem, notify, delayMs = 10_000 }) {
     }
   }
 
+  function begin(job) {
+    if (active !== job || job.timer || job.working) return;
+    job.awaiting = false;
+    delete job.confirmationId;
+    const deadline = Date.now() + delayMs;
+    job.timer = setTimeout(() => commit(job), delayMs);
+    notify({ type: 'pending', count: job.files.length, deadline });
+  }
+
+  function confirm(id) {
+    if (active?.awaiting && typeof id === 'string' && id === active.confirmationId) begin(active);
+  }
+
   function cancel() {
     if (!active || active.working) return;
     clearTimeout(active.timer);
@@ -97,13 +118,13 @@ function createMeals({ trashItem, notify, delayMs = 10_000 }) {
   }
 
   function undo() {
-    if (!active?.timer || active.working) return;
+    if ((!active?.timer && !active?.awaiting) || active.working) return;
     const count = active.files.length;
     cancel();
     notify({ type: 'undone', count });
   }
 
-  return { offer, undo, cancel, busy: () => active !== null };
+  return { offer, confirm, undo, cancel, busy: () => active !== null };
 }
 
 module.exports = { createMeals };

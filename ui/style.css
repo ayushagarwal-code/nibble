@@ -181,7 +181,8 @@ dialog {
   padding: 0;
 }
 .btn.orange,
-#undo {
+#undo,
+#confirmMeal {
   color: #332934;
 }
 .btn.orange {
@@ -519,12 +520,27 @@ dialog {
   font-size: 15px;
   z-index: 3;
 }
-#undo {
+#undo,
+#confirmMeal {
   background: #ffce8c;
   border-radius: 8px;
   font-weight: 900;
   padding: 4px 10px;
 }
+#message.confirming {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+#message.confirming > span {
+  flex-basis: 100%;
+  text-align: center;
+}
+#message.confirming #undo {
+  background: var(--surface);
+  color: var(--ink);
+  border: var(--line);
+}
+#confirmMeal { background: var(--orange); }
 .panel {
   border-top: 3px solid var(--edge);
   padding: clamp(20px, 3.2vh, 34px) 3.5%;
@@ -894,10 +910,12 @@ input[type='checkbox'] {
   padding: 5px;
   border-width: 2px;
 }
-.pet-mode #undo {
+.pet-mode #undo,
+.pet-mode #confirmMeal {
   padding: 4px 5px;
 }
-.pet-mode #undo:focus-visible {
+.pet-mode #undo:focus-visible,
+.pet-mode #confirmMeal:focus-visible {
   outline-offset: 1px;
   outline-width: 2px;
 }
@@ -1112,7 +1130,8 @@ input[type='checkbox'] {
   }
 }
 .pet-mode #message,
-.pet-mode #undo {
+.pet-mode #undo,
+.pet-mode #confirmMeal {
   -webkit-app-region: no-drag;
 }
 .pet-mode .scene:has(#message:not([hidden])) .grip {

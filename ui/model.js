@@ -42,6 +42,7 @@ const NibbleState = (() => {
       dark: raw?.dark === true,
       sunset: raw?.sunset === true,
       sound: raw?.sound === true,
+      confirmFileMoves: raw?.confirmFileMoves === true,
       pin: raw?.pin !== false,
       checkOnLaunch: raw?.checkOnLaunch === true,
       corner: corners.includes(raw?.corner) ? raw.corner : corners[3],

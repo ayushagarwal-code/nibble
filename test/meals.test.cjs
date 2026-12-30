@@ -180,3 +180,91 @@ test('an OS refusal is counted separately, never retried as permanent deletion',
   assert.equal(fs.readFileSync(file, 'utf8'), 'one');
   assert.equal(meals.busy(), false);
 });
+
+test('optional confirmation prevents timeout until explicit confirmation; Undo still has full window', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { meals, file, second, events, moved, done } = fixture(t, { requireConfirmation: () => true });
+  await meals.offer([file, second]);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'confirm');
+  assert.equal(events[0].count, 2);
+  const id = events[0].confirmationId;
+  assert.equal(typeof id, 'string');
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(moved, []);
+  await meals.offer([second]);
+  assert.equal(events.length, 1);
+  meals.confirm(id);
+  assert.deepEqual(events.at(-1), { type: 'pending', count: 2, deadline: 70_000 });
+  meals.confirm(id);
+  t.mock.timers.tick(9_999);
+  assert.deepEqual(moved, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await done, { type: 'done', count: 2, failed: 0 });
+  assert.deepEqual(moved, [file, second]);
+});
+
+test('declining, quitting, and undoing a confirmed batch never moves files', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { meals, file, events, moved } = fixture(t, { requireConfirmation: () => true });
+  await meals.offer([file]); const declined = events.at(-1).confirmationId; meals.undo(); meals.confirm(declined);
+  assert.equal(events.at(-1).type, 'undone');
+  await meals.offer([file]); const quit = events.at(-1).confirmationId; meals.cancel(); meals.confirm(quit);
+  assert.equal(meals.busy(), false);
+  await meals.offer([file]); meals.confirm(events.at(-1).confirmationId); t.mock.timers.tick(9_999); meals.undo();
+  t.mock.timers.tick(100_000);
+  assert.equal(meals.busy(), false);
+  assert.deepEqual(moved, []);
+});
+
+test('changed file during confirmation is not moved after acceptance', async (t) => {
+  const { meals, file, second, done, moved, events } = fixture(t, { requireConfirmation: () => true, delayMs: 1 });
+  await meals.offer([file, second]);
+  fs.writeFileSync(file, 'changed');
+  meals.confirm(events.at(-1).confirmationId);
+  assert.deepEqual(await done, { type: 'done', count: 1, failed: 1 });
+  assert.deepEqual(moved, [second]);
+});
+
+test('invalid or unreadable policy refuses a meal; later valid opt-out restores normal countdown', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let mode = null;
+  const { meals, file, moved, events, done } = fixture(t, {
+    requireConfirmation() {
+      if (mode === 'throw') throw new Error('Synthetic profile failure');
+      return mode;
+    }
+  });
+  for (const bad of [null, 'throw']) {
+    mode = bad; await meals.offer([file]); meals.confirm(); t.mock.timers.tick(60_000);
+    assert.equal(events.at(-1).type, 'error'); assert.equal(meals.busy(), false);
+  }
+  mode = false;
+  await meals.offer([file]); assert.equal(events.at(-1).type, 'pending');
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await done, { type: 'done', count: 1, failed: 0 });
+  assert.deepEqual(moved, [file]);
+});
+
+test('a delayed approval cannot confirm another window’s newer batch', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { meals, file, second, events, moved, done } = fixture(t, { requireConfirmation: () => true });
+  await meals.offer([file]);
+  const stale = events.at(-1).confirmationId;
+  meals.undo();
+  await meals.offer([second]);
+  const current = events.at(-1).confirmationId;
+  assert.notEqual(current, stale);
+  for (const wrong of [undefined, null, '', stale]) {
+    meals.confirm(wrong);
+    t.mock.timers.tick(60_000);
+    assert.equal(events.at(-1).type, 'confirm');
+    assert.deepEqual(moved, []);
+  }
+  meals.confirm(current);
+  assert.equal(events.at(-1).type, 'pending');
+  assert.ok(!Object.hasOwn(events.at(-1), 'confirmationId'));
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await done, { type: 'done', count: 1, failed: 0 });
+  assert.deepEqual(moved, [second]);
+});

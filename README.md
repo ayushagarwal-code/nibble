@@ -33,9 +33,9 @@ npm start
 
 ## Before feeding a real file
 
-Try a disposable copy first. Drop 1–20 ordinary local files on the pet or meadow. Dropping starts a countdown immediately. **Choose Undo within 10 seconds** to keep the whole batch in place. Otherwise Nibble moves the files to your system Trash or Recycle Bin. Wait for a batch to finish or undo it before dropping more files. Once moving begins, use the operating system’s Trash or Recycle Bin to recover a file. Recovery depends on the volume, OS settings and retention policy. Keep your usual backups.
+Try a disposable copy first. Drop 1–20 ordinary local files on the pet or meadow. By default dropping starts a countdown immediately. Turn on **Ask before moving files** in Settings to require an explicit **Feed** or **Cancel** choice before that countdown begins. This works in both the meadow and floating pet. Recovering from an unreadable or missing primary profile using its previous snapshot automatically turns this protection on. **Choose Undo within 10 seconds** to keep the whole batch in place. Otherwise Nibble moves the files to your system Trash or Recycle Bin. Wait for a batch to finish or undo it before dropping more files. Once moving begins, use the operating system’s Trash or Recycle Bin to recover a file. Recovery depends on the volume, OS settings and retention policy. Keep your usual backups.
 
-Folders, symbolic links, special files and unsupported paths are rejected. Nibble checks each file again before the OS call, skips changes and reports partial failures. The OS takes a path, so the check and move cannot be atomic. Avoid network drives, removable media and folders that other programs are changing. There is no permanent-delete fallback.
+Folders, symbolic links, linked or junction folders, special files and unsupported paths are rejected. Nibble checks the parent folders and each file again before the OS call, skips changes and reports partial failures. Standard macOS system aliases such as /tmp are accepted only when they resolve to their expected /private path. The OS takes a path, so the check and move cannot be atomic. Avoid network drives, removable media and folders that other programs are changing. There is no permanent-delete fallback.
 
 ## Privacy and updates
 

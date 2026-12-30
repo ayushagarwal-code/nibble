@@ -4,7 +4,7 @@
 // finishes writing the last of its caches and releases the profile lock.
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: pause } = require('node:timers/promises');
@@ -41,6 +41,32 @@ assert.ok(profile.startsWith(join(tmpdir(), 'nibble-smoke-')), 'Run this script 
 const file = join(profile, 'résumé.txt');
 const errors = [];
 const moves = [];
+const captureDir = process.env.NIBBLE_QA_CAPTURE_DIR;
+const frames = [];
+async function capture(win, name, label, holdMs = 2400) {
+  if (!captureDir) return;
+  mkdirSync(captureDir, { recursive: true });
+  const screenshot = await win.capturePage();
+  assert.ok(!screenshot.isEmpty(), 'Real UI screenshot must not be empty');
+  const file = String(frames.length + 1).padStart(2, '0') + '-' + name + '.png';
+  writeFileSync(join(captureDir, file), screenshot.toPNG());
+  frames.push({ file, label, holdMs, width: screenshot.getSize().width, height: screenshot.getSize().height });
+  writeFileSync(join(captureDir, 'manifest.json'), JSON.stringify(frames, null, 2));
+}
+async function clickTrusted(win, selector) {
+  const point = await run(win, `(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    el.scrollIntoView({block: 'center'});
+    const r = el.getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2};
+  })()`);
+  const client = win.webContents.debugger;
+  client.attach('1.3');
+  try {
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await client.sendCommand('Input.dispatchMouseEvent', { type, ...point, button:'left', clickCount:1 });
+  } finally { client.detach(); }
+}
 let verified = false;
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
@@ -76,7 +102,7 @@ async function until(check, description, attempts = 100) {
   assert.fail('Timed out waiting for ' + description);
 }
 
-async function dropOnBuddy(home) {
+async function dropOnBuddy(home, dropPath = file) {
   const point = await run(
     home,
     `(() => {
@@ -87,7 +113,7 @@ async function dropOnBuddy(home) {
   })()`,
   );
   const client = home.webContents.debugger;
-  const data = { items: [], files: [file], dragOperationsMask: 1 };
+  const data = { items: [], files: [dropPath], dragOperationsMask: 1 };
   client.attach('1.3');
   try {
     for (const type of ['dragEnter', 'dragOver', 'drop']) {
@@ -146,22 +172,73 @@ async function smoke() {
   assert.deepEqual(moves, []);
   assert.equal(readFileSync(file, 'utf8'), 'untouched');
 
-  // After Undo, drop again in the meadow. Let the whole countdown elapse
-  // with no further interaction and observe the single simulated OS move.
-  const started = Date.now();
+  // Optional safety preference: only the trusted Settings input changes it.
+  await run(home, 'document.querySelector("#settings").click()');
+  await clickTrusted(home, '#confirmFileMoves');
+  await until(() => run(home, 'nibble.loadProfile().data.confirmFileMoves'), 'confirmation saved');
+  await until(() => run(home, '!document.querySelector("#confirmFileMoves").disabled'), 'toggle acknowledged');
+  await capture(home, 'settings', 'Optional Ask before moving files setting in Settings');
+  await run(home, 'document.querySelector("#close").click()');
+  assert.equal(await run(home, 'nibble.saveProfile({...nibble.loadProfile().data,confirmFileMoves:false})'), false);
+
+  // Real synthetic drop, floating controls, explicit cancel (no timer/move).
+  await run(home, 'nibble.hideHome()');
+  await until(() => !home.isVisible() && pet.isVisible(), 'floating pet ready');
+  await dropOnBuddy(pet);
+  await until(() => run(pet, 'window.__smoke.at(-1) === "confirm"'), 'floating confirmation');
+  assert.ok(await run(pet, 'document.querySelector("#confirmMeal").checkVisibility()'));
+  assert.ok(await run(pet, 'document.querySelector("#undo").textContent === "Cancel"'));
+  await capture(pet, 'floating-confirm', 'The floating pet asks before moving a file');
+  await run(pet, 'document.querySelector("#confirmMeal").click()'); // untrusted JS must not approve
+  await pause(100);
+  assert.equal(await run(home, 'window.__smoke.at(-1)'), 'confirm');
+  assert.deepEqual(moves, []);
+  await clickTrusted(pet, '#undo');
+  await until(() => run(home, 'window.__smoke.at(-1) === "undone"'), 'cancelled confirmation');
+  await run(pet, 'nibble.showHome()');
+  await until(() => home.isVisible(), 'meadow reopened after cancel');
+  await capture(home, 'cancelled', 'Cancel keeps the entire batch untouched');
+  assert.equal(readFileSync(file, 'utf8'), 'untouched');
+
   await dropOnBuddy(home);
-  await until(() => run(home, 'window.__smoke.at(-1) === "pending"'), 'second countdown');
+  await until(() => run(home, 'window.__smoke.at(-1) === "confirm"'), 'home confirmation');
+  await capture(home, 'confirmation', 'A validated disposable file awaits approval, with Cancel and Feed');
+  await clickTrusted(home, '#confirmMeal');
+  const started = Date.now();
+  await until(() => run(home, 'window.__smoke.at(-1) === "pending"'), 'approved countdown');
+  await capture(home, 'countdown', 'Feed starts the usual 10-second undo window', 1600);
+  // Capture genuine successive renderer frames while the timer advances,
+  // not a reconstructed UI. Keep this optional and bounded.
+  if (captureDir) {
+    for (let frame = 0; frame < 20; frame++) {
+      await capture(home, 'countdown-live', 'The actual Undo countdown (excerpt)', 200);
+      await pause(200);
+    }
+  }
   assert.equal(await run(home, 'document.querySelector("#undo").checkVisibility()'), true);
   await until(() => run(home, 'window.__smoke.includes("done")'), 'automatic move', 500);
-  assert.ok(Date.now() - started >= 9_990);
+  assert.ok(Date.now() - started >= 9_850);
+  await capture(home, 'completed', 'Simulated Trash move completed; the disposable original remains untouched in this QA run');
   assert.deepEqual(moves, [file]);
   for (const win of [home, pet]) {
     await until(() => run(win, 'window.__smoke.includes("done")'), 'completion');
     assert.deepEqual(await run(win, 'window.__smoke'), [
-      'pending', 'undone', 'pending', 'working', 'done',
+      'pending', 'undone', 'confirm', 'undone', 'confirm', 'pending', 'working', 'done',
     ]);
   }
   assert.equal(readFileSync(file, 'utf8'), 'untouched');
+  // The folder link is itself in this disposable profile; no real Trash is called.
+  const target = join(profile, 'ordinary-folder');
+  const linked = join(profile, 'linked-folder');
+  mkdirSync(target);
+  const linkFile = join(target, 'sample.txt');
+  writeFileSync(linkFile, 'linked disposable file', { flag: 'wx' });
+  symlinkSync(target, linked, 'dir');
+  await dropOnBuddy(home, join(linked, 'sample.txt'));
+  await until(() => run(home, 'window.__smoke.at(-1) === "error"'), 'linked-folder drop rejected');
+  await capture(home, 'link-rejected', 'Linked-folder file refused; nothing moved');
+  assert.equal(readFileSync(linkFile, 'utf8'), 'linked disposable file');
+  assert.deepEqual(moves, [file]);
   assert.deepEqual(errors, []);
 }
 

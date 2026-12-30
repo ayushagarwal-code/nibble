@@ -30,9 +30,15 @@ let corner = 'bottom-right';
 let quitting = false;
 let waitingForMove = false;
 let mealState = 'idle';
+let profile;
 
 const meals = createMeals({
   trashItem: (file) => shell.trashItem(file),
+  requireConfirmation() {
+    const state = profile?.load();
+    if (!state) throw new Error('Missing profile');
+    return state.confirmFileMoves;
+  },
   notify(state) {
     mealState = state.type;
     for (const win of [home, pet]) {
@@ -90,7 +96,7 @@ function connect(channel, handle) {
 }
 
 function connectProfile() {
-  const profile = createProfile(app.getPath('userData'));
+  profile = createProfile(app.getPath('userData'));
   let saved = false;
   let check;
   function syncTheme(data) {
@@ -120,12 +126,29 @@ function connectProfile() {
   ipcMain.handle('profile:save', (event, data) => {
     if (!trusted(event, home, HOME)) return false;
     try {
+      // Only the dedicated, trusted settings event may change this policy.
+      const current = profile.load();
+      if (data?.confirmFileMoves !== (current?.confirmFileMoves ?? false)) return false;
       saved = profile.save(data);
       syncTheme(data);
     } catch {
       saved = false;
     }
     return saved;
+  });
+  ipcMain.on('profile:meal-confirmation', (event, enabled) => {
+    if (!trusted(event, home, HOME) || typeof enabled !== 'boolean') return;
+    let actual = null;
+    try {
+      const current = profile.load();
+      if (current && !meals.busy() && !quitting) {
+        saved = profile.save({ ...current, confirmFileMoves: enabled });
+      }
+      actual = profile.load()?.confirmFileMoves ?? null;
+    } catch {
+      saved = false;
+    }
+    home.webContents.send('profile:meal-confirmation-result', { actual, requested: enabled });
   });
   ipcMain.handle('startup:read', (event) => {
     return trusted(event, home, HOME) ? startup.read() : null;
@@ -166,6 +189,7 @@ function connectUI() {
   connectProfile();
   connect('meal:offer', (_win, paths) => void meals.offer(paths));
   connect('meal:undo', meals.undo);
+  connect('meal:confirm', (_win, id) => meals.confirm(id));
   connect('home:show', showHome);
   connect('home:hide', () => home.hide());
   connect('app:quit', () => app.quit());
@@ -251,7 +275,11 @@ async function launch() {
   pet.webContents.on('context-menu', () => {
     Menu.buildFromTemplate([
       { label: 'Show Nibble', click: showHome },
-      { label: 'Undo meal', click: meals.undo, enabled: mealState === 'pending' },
+      {
+        label: mealState === 'confirm' ? 'Cancel meal' : 'Undo meal',
+        click: meals.undo,
+        enabled: ['confirm', 'pending'].includes(mealState),
+      },
       { type: 'separator' },
       { label: 'Quit Nibble', click: () => app.quit() },
     ]).popup({ window: pet });

@@ -20,3 +20,9 @@ Nibble uses original pixel characters and a canvas meadow. It accepts regular fi
 - `ui/model.js` owns validated pet state and growth. `ui/sprites.js` paints the characters. `ui/meadow.js` draws the background only on resize or a change of sky. CSS transforms and the Web Animations API drive movement independently.
 - `desktop/preload.cjs` handles trusted native drops. File paths stay out of the page API. `desktop/meals.cjs` handles validation, Undo and delayed calls to [Electron’s system Trash API](https://www.electronjs.org/docs/latest/api/shell#shelltrashitempath).
 - `desktop/profile.cjs` maintains snapshots. `desktop/updates.cjs` gates Windows updates. `electron-builder.cjs` separates development and production signing.
+
+## Candidate v0.1.2 safety changes
+
+- Real-file drops optionally ask before starting the existing 10-second Undo countdown, without exposing paths to the interface. Practice meals remain non-destructive.
+- File validation checks the directory chain and rejects symbolic-link or junction ancestors and ambiguous path aliases. Conventional macOS system aliases are resolved to their expected /private locations before checking. The path-based system Trash call is still not atomic with the checks.
+- New tests use disposable files and simulated Trash. Native CI exercises both windows; the optional walkthrough captures the actual interface, not a real system Trash operation.

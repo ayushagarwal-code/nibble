@@ -32,7 +32,7 @@ function setup(t) {
   };
 }
 
-function legacyRecord({ herd, dark, ...settings }) {
+function legacyRecord({ herd, dark, confirmFileMoves, ...settings }) {
   return {
     version: 1,
     data: { ...settings, herd: herd.map(({ species, story, ...pet }) => pet) },
@@ -55,7 +55,7 @@ test('a new installation reads all progress and settings from the same user dire
   assert.deepEqual(createProfile(dir).load(), state);
   for (const file of [primary, backup]) {
     const record = JSON.parse(fs.readFileSync(file));
-    assert.equal(record.version, 2);
+    assert.equal(record.version, 3);
     assert.equal(record.data.dark, true);
   }
   assert.deepEqual(fs.readdirSync(dir).sort(), ['profile.json', 'profile.previous.json']);
@@ -79,12 +79,12 @@ test('saving unchanged v1 progress upgrades both distinct snapshots in light mod
     [backup, older],
   ]) {
     assert.deepEqual(JSON.parse(fs.readFileSync(file)), {
-      version: 2,
-      data: { ...legacyRecord(snapshot).data, dark: false },
+      version: 3,
+      data: { ...legacyRecord(snapshot).data, dark: false, confirmFileMoves: false },
     });
   }
   fs.writeFileSync(primary, '{');
-  assert.deepEqual(createProfile(dir).load(), older);
+  assert.deepEqual(createProfile(dir).load(), { ...older, confirmFileMoves: true });
 });
 
 test('enabling dark mode while recovering a v1 backup retains the previous light profile', (t) => {
@@ -92,13 +92,13 @@ test('enabling dark mode while recovering a v1 backup retains the previous light
   fs.mkdirSync(dir);
   fs.writeFileSync(primary, '{');
   fs.writeFileSync(backup, JSON.stringify(legacyRecord(state)));
-  assert.deepEqual(profile.load(), state);
-  const dark = { ...state, dark: true };
+  assert.deepEqual(profile.load(), { ...state, confirmFileMoves: true });
+  const dark = { ...state, dark: true, confirmFileMoves: true };
   profile.save(dark);
   assert.deepEqual(createProfile(dir).load(), dark);
-  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 2);
+  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 3);
   fs.rmSync(primary);
-  assert.deepEqual(profile.load(), state);
+  assert.deepEqual(profile.load(), { ...state, confirmFileMoves: true });
 });
 
 test('v1 must lack dark, v2 must include a boolean and both require complete settings', (t) => {
@@ -115,6 +115,9 @@ test('v1 must lack dark, v2 must include a boolean and both require complete set
     { version: 2, data },
     { version: 2, data: { ...data, dark: 'true' } },
     { version: 2, data: { ...incomplete, dark: true } },
+    { version: 2, data: { ...data, dark: true, confirmFileMoves: false } },
+    { version: 3, data: { ...data, dark: true } },
+    { version: 3, data: { ...data, dark: true, confirmFileMoves: 'yes' } },
   ]) {
     const raw = JSON.stringify(record);
     fs.writeFileSync(primary, raw);
@@ -134,10 +137,11 @@ test('a corrupt primary falls back to the last distinct snapshot and can be repa
   assert.deepEqual(profile.load(), newer);
   fs.writeFileSync(primary, '{');
   const upgrade = createProfile(dir);
-  assert.deepEqual(upgrade.load(), state);
-  upgrade.save(state);
+  const recovered = { ...state, confirmFileMoves: true };
+  assert.deepEqual(upgrade.load(), recovered);
+  upgrade.save(recovered);
   assert.equal(JSON.parse(fs.readFileSync(primary)).data.active, 2);
-  assert.deepEqual(upgrade.load(), state);
+  assert.deepEqual(upgrade.load(), recovered);
 });
 
 test('unreadable progress cannot silently be reset, including with one missing copy', (t) => {
@@ -158,10 +162,10 @@ test('a downgrade refuses to replace a newer version in either location', (t) =>
   profile.save(state);
   for (const file of [primary, backup]) {
     const original = fs.readFileSync(file);
-    fs.writeFileSync(file, '{"version":3}');
+    fs.writeFileSync(file, '{"version":4}');
     assert.throws(profile.load, { code: 'EPROFILE_NEWER' });
     assert.throws(() => profile.save(state), { code: 'EPROFILE_NEWER' });
-    assert.equal(fs.readFileSync(file, 'utf8'), '{"version":3}');
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"version":4}');
     fs.writeFileSync(file, original);
   }
 });
@@ -192,14 +196,14 @@ test('an interrupted v1 migration keeps both snapshots readable and retries on s
   const locked = lockFile(t, primary);
   assert.throws(() => profile.save(state), { code: 'EBUSY' });
   assert.equal(fs.readFileSync(primary, 'utf8'), legacy);
-  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 2);
+  assert.equal(JSON.parse(fs.readFileSync(backup)).version, 3);
   assert.deepEqual(profile.load(), state);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['profile.json', 'profile.previous.json']);
   locked.mock.restore();
   profile.save(state);
-  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 2);
+  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 3);
   fs.rmSync(primary);
-  assert.deepEqual(profile.load(), older);
+  assert.deepEqual(profile.load(), { ...older, confirmFileMoves: true });
 });
 
 test('a failed atomic replacement leaves the existing primary and no temporary files', (t) => {
@@ -209,4 +213,38 @@ test('a failed atomic replacement leaves the existing primary and no temporary f
   assert.throws(() => profile.save({ ...state, sound: true }), { code: 'EBUSY' });
   assert.deepEqual(profile.load(), state);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['profile.json', 'profile.previous.json']);
+});
+
+test('v2 settings and distinct backup migrate to v3 preserving old progress and default off', (t) => {
+  const { state, dir, profile, primary, backup } = setup(t);
+  const previous = structuredClone(state);
+  previous.herd[1].files = 7;
+  fs.mkdirSync(dir);
+  const v2 = (data) => ({ version: 2, data: { ...legacyRecord(data).data, dark: data.dark } });
+  fs.writeFileSync(primary, JSON.stringify(v2(state)));
+  fs.writeFileSync(backup, JSON.stringify(v2(previous)));
+  assert.deepEqual(profile.load(), state);
+  assert.equal(profile.load().confirmFileMoves, false);
+  profile.save(state);
+  assert.equal(JSON.parse(fs.readFileSync(backup)).data.confirmFileMoves, false);
+  assert.equal(JSON.parse(fs.readFileSync(backup)).data.herd[1].files, 7);
+  profile.save({ ...state, confirmFileMoves: true });
+  assert.equal(createProfile(dir).load().confirmFileMoves, true);
+  assert.equal(JSON.parse(fs.readFileSync(primary)).version, 3);
+});
+
+test('recovery cannot silently disable a previously enabled confirmation preference', (t) => {
+  const { state, profile, primary, backup } = setup(t);
+  profile.save(state);
+  profile.save({ ...state, confirmFileMoves: true });
+  assert.equal(JSON.parse(fs.readFileSync(backup)).data.confirmFileMoves, false);
+  fs.writeFileSync(primary, '{');
+  const recovered = profile.load();
+  assert.deepEqual(recovered, { ...state, confirmFileMoves: true });
+  profile.save(recovered);
+  assert.equal(profile.load().confirmFileMoves, true);
+  assert.equal(JSON.parse(fs.readFileSync(primary)).data.confirmFileMoves, true);
+  // A later explicit opt-out still works on the repaired readable profile.
+  profile.save({ ...recovered, confirmFileMoves: false });
+  assert.equal(profile.load().confirmFileMoves, false);
 });

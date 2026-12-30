@@ -133,11 +133,12 @@ foreach ($target in $PreviousVersion, $package.version) {
         $state = Get-Content -Raw $profilePath | ConvertFrom-Json
         if ($state.data.herd.Count -ne 3) { throw 'Expected three pets.' }
         if ($legacy) {
-            if ($state.version -ne 1 -or $state.data.PSObject.Properties['dark']) {
+            if ($state.version -ne 1 -or $state.data.PSObject.Properties['dark'] -or $state.data.PSObject.Properties['confirmFileMoves']) {
                 throw 'Expected the original v1 profile.'
             }
-        } elseif ($state.version -ne 2 -or
-            $state.data.dark -isnot [bool] -or $state.data.dark) { throw 'Expected a light v2 profile.' }
+        } elseif ($state.version -ne 3 -or
+            $state.data.dark -isnot [bool] -or $state.data.dark -or
+            $state.data.confirmFileMoves -isnot [bool] -or $state.data.confirmFileMoves) { throw 'Expected a light v3 profile with confirmation off.' }
         if ($upgrade) {
             Assert-NibbleProgress $original $state.data
             # The installed app must reopen the meadow in the running instance.
@@ -157,6 +158,7 @@ foreach ($target in $PreviousVersion, $package.version) {
         if (-not $legacy) {
             $state.version = 1
             $state.data.PSObject.Properties.Remove('dark')
+            $state.data.PSObject.Properties.Remove('confirmFileMoves')
         }
         $original = $state.data
         $original.active = 1

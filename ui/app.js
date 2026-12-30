@@ -225,6 +225,9 @@
     clearTimeout(messageTimer);
     $('#message').hidden = false;
     if ($('#message span').textContent !== text) $('#message span').textContent = text;
+    $('#message').classList.remove('confirming');
+    $('#confirmMeal').hidden = true;
+    $('#undo').textContent = 'Undo';
     $('#undo').hidden = !undo;
     if (duration)
       messageTimer = setTimeout(() => {
@@ -315,11 +318,19 @@
   }
   function mealEvent(event) {
     clearInterval(mealTimer);
-    pending = ['pending', 'working'].includes(event.type);
+    pending = ['confirm', 'pending', 'working'].includes(event.type);
     hover(false);
     scene.toggleAttribute('data-meal', !pending);
     lockControls(pending);
     switch (event.type) {
+      case 'confirm':
+        mealOwner = state.active;
+        notice('Move ' + event.count + (event.count === 1 ? ' file' : ' files') + ' to ' + trash + '?', 0, true);
+        $('#message').classList.add('confirming');
+        $('#undo').textContent = 'Cancel';
+        $('#confirmMeal').hidden = false;
+        if (!document.hidden) $('#undo').focus({ preventScroll: true });
+        break;
       case 'pending': {
         mealOwner = state.active;
         const label = floating
@@ -592,6 +603,8 @@
         (api
           ? '<label class="pair" id="startupRow" hidden>Start with Windows<input type="checkbox" id="startup"></label>' +
             '<small id="startupError" role="status" hidden>Couldn’t change startup. Check Startup Apps in Windows Settings.</small>' +
+            '<label class="pair">Ask before moving files<input id="confirmFileMoves" type="checkbox"></label>' +
+            '<small>Confirm each real meal first; you still get 10 seconds to undo.</small>' +
             '<label class="pair">Always on top<input type="checkbox" id="pin"></label><label for="corner">Desktop corner</label><select id="corner"></select><button class="btn" id="quit">Quit Nibble</button>'
           : '<small>Desktop pinning and the real ' +
             trash +
@@ -623,6 +636,10 @@
     };
     if (api) {
       void startupSetting();
+      const confirmFiles = $('#confirmFileMoves');
+      confirmFiles.checked = state.confirmFileMoves;
+      confirmFiles.disabled = readOnly;
+      confirmFiles.onchange = () => { confirmFiles.disabled = true; };
       toggle('#pin', 'pin', api.pin);
       for (const value of model.corners) {
         $('#corner').add(new Option(value[0].toUpperCase() + value.slice(1).replace('-', ' '), value));
@@ -669,7 +686,7 @@
         (api
           ? '<p><b>Real files.</b> Drop up to 20 local files in the meadow or on the floating pet. You have 10 seconds to choose <b>Undo</b> before the files move to the ' +
             trash +
-            '.</p>' +
+            '. Turn on <b>Ask before moving files</b> in Settings to confirm each real meal first.</p>' +
             '<p><b>On your desktop.</b> Close this window to float your pet. Click the pet to come back. Right-click for more options.</p>'
           : '<p><b>Browser demo.</b> Dragging a real file here counts a practice meal. Its contents are never opened or uploaded. Only the desktop app can move files to the ' +
             trash +
@@ -728,6 +745,18 @@
           }
         });
       }
+      api.onConfirmationSetting(({ actual, requested }) => {
+        if (typeof actual === 'boolean') {
+          state.confirmFileMoves = actual;
+          channel?.postMessage({ state });
+        }
+        const control = $('#confirmFileMoves');
+        if (control) {
+          control.checked = state.confirmFileMoves;
+          control.disabled = readOnly;
+        }
+        if (actual !== requested) notice('Could not change file confirmation. Check your storage.');
+      });
       $('#minimize').hidden = false;
       $('#minimize').onclick = () => api.hideHome();
       api.pin(state.pin);

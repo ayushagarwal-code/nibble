@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual: equal } = require('node:util');
 const model = require('../ui/model.js');
 
-const VERSION = 2;
+const VERSION = 3;
 const coats = ['Ginger', 'Snow', 'Cocoa', 'Storm', 'Honey', 'Lilac'];
 
 function fail(code) {
@@ -34,13 +34,14 @@ function read(file) {
   }
   const version = record?.version;
   if (version > VERSION) fail('EPROFILE_NEWER');
-  if (version !== 1 && version !== VERSION) return null;
+  if (![1, 2, VERSION].includes(version)) return null;
   const state = model.read(record.data, coats);
-  // Only the dark preference was absent in v1. Validate the exact old shape
+  // Dark was absent in v1; confirmation was absent in v1 and v2. Validate the exact old shape
   // before using the model's light default, so damaged data is never repaired
   // by silently replacing progress or settings with defaults.
   const data = persistent(state);
   if (version === 1) delete data.dark;
+  if (version < 3) delete data.confirmFileMoves;
   return equal(record, { version, data }) ? { version, state } : null;
 }
 
@@ -77,7 +78,10 @@ function createProfile(dir) {
 
   function load() {
     const { current, previous } = snapshots();
-    return current?.state || previous?.state || null;
+    if (current) return current.state;
+    // A previous snapshot may predate a deliberate opt-in. Recover the
+    // progress but require confirmation until the user explicitly opts out.
+    return previous ? { ...previous.state, confirmFileMoves: true } : null;
   }
 
   function save(data) {

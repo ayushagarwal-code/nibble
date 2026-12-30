@@ -36,7 +36,15 @@ jobs:
           helper=node_modules/electron/dist/chrome-sandbox
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
-          npm run smoke
+          NIBBLE_QA_CAPTURE_DIR="$RUNNER_TEMP/nibble-demo-frames" npm run smoke
+      - name: Upload actual Nibble safety walkthrough frames
+        if: runner.os == 'Linux' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nibble-safety-walkthrough
+          path: ${{ runner.temp }}/nibble-demo-frames/
+          if-no-files-found: error
+          retention-days: 7
       - name: Build two disposable Windows versions
         if: runner.os == 'Windows'
         shell: pwsh
