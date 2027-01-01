@@ -6,6 +6,8 @@
 
 🐾 Eight tiny desktop pets with an appetite for clutter. Pick a buddy, give them a name and feed them unwanted files to help them grow. Changed your mind? You’ve got 10 seconds to **Undo**.
 
+![nibble Demo](1798805432560.gif)
+
 **[Download Nibble for Windows x64 (.exe)](https://github.com/ayushagarwal-code/nibble/releases/latest/download/Nibble-windows.exe)** · [SHA-256 checksum](https://github.com/ayushagarwal-code/nibble/releases/latest/download/Nibble-windows.exe.sha256) · [All releases](https://github.com/ayushagarwal-code/nibble/releases)
 
 Run `Nibble-windows.exe`, then open **Nibble** from the Start menu. Windows may show **Unknown Publisher**. GitHub signs the [build record](docs/windows.md#verify-the-download) so you can verify the download. Nibble checks for new releases automatically. You choose when to download and install them.
